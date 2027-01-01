@@ -54,7 +54,7 @@ public sealed class MediaWorkspace : UserControl, IDisposable
         _gainLabel.Text = _gain.Value.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB";
         _loop.IsChecked = _session.Player.Loop;
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => RefreshStatus(), Dispatcher);
-        _timer.Start();
+        _timer.Stop();
         RefreshStatus();
     }
 
@@ -341,6 +341,8 @@ public sealed class MediaWorkspace : UserControl, IDisposable
           <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.35"/></Trigger></ControlTemplate.Triggers>
         </ControlTemplate>
         """);
+    internal void SetPolling(bool active) => _timer.IsEnabled = active && !_disposed;
+
     public void Dispose()
     {
         if (_disposed) return; _disposed = true; _timer.Stop(); _lifetime.Cancel(); _lifetime.Dispose();

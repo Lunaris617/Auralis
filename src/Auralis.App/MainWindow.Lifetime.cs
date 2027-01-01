@@ -18,42 +18,47 @@ public sealed partial class MainWindow
         Opacity = enabled ? 0 : 1;
     }
 
+    // A hidden HWND receives shell callbacks. Never call Show or wait for Loaded at login.
+    internal async Task StartInTrayAsync()
+    {
+        new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
+        await StartSessionAsync();
+    }
+
+    private async Task StartSessionAsync()
+    {
+        if (_smokeTesting || _startupRequested) return;
+        _startupRequested = true;
+        ReadConsoleStartup();
+        if (!EnsureTrayIcon() && _loginStartup) _ = RetryTrayRegistrationAsync();
+        WriteStartupState("starting");
+        InitializeSystemAudioRouting();
+        IsEnabled = false;
+        try
+        {
+            CustomHooks.ValidateFiles();
+            await StartEngineOnLaunchAsync();
+        }
+        catch (Exception ex)
+        {
+            await StopEngineByRequestAsync();
+            WriteStartupState("failed", ex.Message);
+            if (_loginStartup) ShowNotice("自动启动未完成，请从托盘查看原因。" + ex.Message, true);
+            else
+            {
+                MessageBox.Show($"启动已停止：{ex.Message}", "Auralis", MessageBoxButton.OK, MessageBoxImage.Error);
+                await ExitApplicationAsync();
+                Application.Current.Shutdown(1);
+            }
+        }
+        finally { if (!_closing) IsEnabled = true; }
+    }
+
     private void InitializeLifetime()
     {
-        Loaded += async (_, _) =>
-        {
-            if (_smokeTesting || _startupRequested) return;
-            _startupRequested = true;
-            ReadConsoleStartup();
-            EnsureTrayIcon();
-            if (_loginStartup)
-            {
-                if (_trayIcon is { IsAvailable: true }) HideToTray();
-                else { ShowInTaskbar = true; WindowState = WindowState.Minimized; }
-                Opacity = 1;
-            }
-            WriteStartupState("starting");
-            InitializeSystemAudioRouting();
-            IsEnabled = false;
-            try
-            {
-                CustomHooks.ValidateFiles();
-                await StartEngineOnLaunchAsync();
-            }
-            catch (Exception ex)
-            {
-                await StopEngineByRequestAsync();
-                WriteStartupState("failed", ex.Message);
-                if (_loginStartup) ShowNotice("自动启动未完成，请从托盘查看原因。" + ex.Message, true);
-                else
-                {
-                    MessageBox.Show($"启动已停止：{ex.Message}", "Auralis", MessageBoxButton.OK, MessageBoxImage.Error);
-                    await ExitApplicationAsync();
-                    Application.Current.Shutdown(1);
-                }
-            }
-            finally { if (!_closing) IsEnabled = true; }
-        };
+        Loaded += async (_, _) => await StartSessionAsync();
+        IsVisibleChanged += (_, _) => UpdatePresentation();
+        StateChanged += (_, _) => UpdatePresentation();
         Closed += (_, _) =>
         {
             _trayIcon?.Dispose(); _trayIcon = null;
@@ -65,7 +70,7 @@ public sealed partial class MainWindow
     private bool EnsureTrayIcon()
     {
         if (_trayIcon is not null) return _trayIcon.IsAvailable;
-        if (_smokeTesting || !IsLoaded || _closing) return false;
+        if (_smokeTesting || _shellSource is null || _closing) return false;
         try
         {
             _trayIcon = new TrayIcon(this, Path.Combine(AppContext.BaseDirectory, "Assets", "auralis.ico"),
@@ -74,6 +79,18 @@ public sealed partial class MainWindow
             return _trayIcon.IsAvailable;
         }
         catch (Exception ex) { ShowNotice($"托盘图标无法创建：{ex.Message}", true); return false; }
+    }
+
+    private async Task RetryTrayRegistrationAsync()
+    {
+        // Explorer may not have finished creating the notification area at sign-in.
+        foreach (int delay in new[] { 500, 1000, 2000, 4000, 8000 })
+        {
+            await Task.Delay(delay);
+            if (_closing || _trayIcon?.IsAvailable == true) return;
+            UpdateTrayStatus();
+            if (EnsureTrayIcon()) return;
+        }
     }
 
     private void HideToTray()
@@ -86,12 +103,13 @@ public sealed partial class MainWindow
             return;
         }
         PersistQuietly();
-        ShowInTaskbar = false; Hide();
+        Hide(); ShowInTaskbar = false;
     }
 
     private void RestoreFromTray()
     {
         if (_closing) return;
+        EnsureConsole();
         Opacity = 1; ShowActivated = true; ShowInTaskbar = true; Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate(); Focus();
@@ -106,7 +124,7 @@ public sealed partial class MainWindow
     private async Task ExitApplicationCoreAsync()
     {
         if (_closing) return;
-        _closing = true; IsEnabled = false; _saveTimer.Stop(); _meterDecayTimer.Stop(); UpdateTrayStatus();
+        _closing = true; IsEnabled = false; _saveTimer.Stop(); UpdatePresentation(); UpdateTrayStatus();
         try
         {
             await WaitForPendingConfigurationAsync();

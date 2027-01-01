@@ -14,7 +14,8 @@ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $name='Auralis-ConsoleStartup-'+$sid
 $root=Join-Path ([IO.Path]::GetTempPath()) 'Auralis'
 $exe=Join-Path $root 'app/Auralis.exe'
-$command='"'+(Join-Path ([Environment]::SystemDirectory) 'schtasks.exe')+'" /Run /TN "'+$name+'"'
+$legacyCommand='"'+(Join-Path ([Environment]::SystemDirectory) 'schtasks.exe')+'" /Run /TN "'+$name+'"'
+$command='"'+$exe+'" --startup-task'
 $script:tasks=@{}
 $script:state=$null
 $script:writes=0
@@ -86,6 +87,9 @@ Assert-Startup ($task.Settings.AllowStartIfOnBatteries -and $task.Settings.DontS
 Assert-Startup ($task.Triggers.Count -eq 0) 'The task must rely on the console startup preference instead of an independent trigger.'
 $null=Register-AuralisInstallationStartup $root $sid
 Assert-Startup ($script:tasks.Count -eq 1 -and $script:state.Run -ceq $command) 'Repeated registration created duplicate tasks or changed the startup command.'
+$script:state.Run=$legacyCommand
+$null=Register-AuralisInstallationStartup $root $sid
+Assert-Startup ($script:state.Run -ceq $command) 'The legacy schtasks console login command was not migrated.'
 $script:state.Run=$null
 $disabled=Register-AuralisInstallationStartup $root $sid
 Assert-Startup (!$disabled.StartupEnabled -and $null -eq $script:state.Run -and $script:state.Marker -ceq $name) 'An update re-enabled a startup preference disabled in the console.'

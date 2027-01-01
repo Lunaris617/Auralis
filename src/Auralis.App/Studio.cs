@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media.Animation;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -10,10 +11,42 @@ namespace Auralis.App;
 // Single set of 24-unit strokes. Icons inherit the button's foreground in every state.
 internal static class Studio
 {
-    public static readonly Brush Canvas = ColorOf("#10141B"), Rail = ColorOf("#141922"), Surface = ColorOf("#1A2029"),
-        Raised = ColorOf("#252E3A"), Inset = ColorOf("#12171F"), Edge = ColorOf("#303A48"),
-        Ink = ColorOf("#EDF2F8"), Soft = ColorOf("#A5B1C2"), Mint = ColorOf("#64E2C4"),
-        Amber = ColorOf("#F6C478"), Violet = ColorOf("#BAACFF"), Active = ColorOf("#1D3837");
+    public static readonly Brush Canvas = ColorOf("#101215"), Rail = ColorOf("#14181C"), Surface = ColorOf("#1B2025"),
+        Raised = ColorOf("#262E35"), Inset = ColorOf("#12171B"), Edge = ColorOf("#353E44"),
+        Ink = ColorOf("#F2F5F6"), Soft = ColorOf("#A8B6C0"), Mint = ColorOf("#59E4BE"),
+        Amber = ColorOf("#FFC270"), Violet = ColorOf("#C7B0FF"), Active = ColorOf("#183E37");
+
+    public static void EnableMotion()
+    {
+        EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase),
+            System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((sender, e) =>
+            {
+                if (sender is FrameworkElement control && ReferenceEquals(control, e.OriginalSource))
+                    Reveal(control, .76, 1.4);
+            }), true);
+        EventManager.RegisterClassHandler(typeof(TabControl), System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,
+            new SelectionChangedEventHandler((sender, e) =>
+            {
+                if (ReferenceEquals(sender, e.OriginalSource) && sender is TabControl { SelectedContent: FrameworkElement page })
+                    Reveal(page);
+            }));
+    }
+
+    public static void Reveal(FrameworkElement element, double from = .72, double offset = 4)
+    {
+        if (!element.IsVisible || !SystemParameters.ClientAreaAnimation) return;
+        var duration = TimeSpan.FromMilliseconds(offset < 2 ? 110 : 155);
+        DoubleAnimation Ease(double start) => new()
+        {
+            From = start, Duration = duration, FillBehavior = FillBehavior.Stop,
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        };
+        element.BeginAnimation(UIElement.OpacityProperty, Ease(from));
+        if (element.RenderTransform == Transform.Identity)
+            element.RenderTransform = new TranslateTransform();
+        if (element.RenderTransform is TranslateTransform { IsFrozen: false, X: 0 } slide)
+            slide.BeginAnimation(TranslateTransform.YProperty, Ease(offset));
+    }
 
     public static SolidColorBrush ColorOf(string hex)
     {
@@ -97,7 +130,7 @@ internal static class Studio
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         if (action is not null) { DockPanel.SetDock(action, Dock.Right); action.VerticalAlignment = VerticalAlignment.Center; header.Children.Add(action); }
         var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        copy.Children.Add(Label(title, 21, strong: true));
+        copy.Children.Add(Label(title, 23, strong: true));
         if (!string.IsNullOrEmpty(detail))
         {
             var hint = Label(detail, 12, Soft); hint.Margin = new Thickness(0, 5, 0, 0); hint.TextWrapping = TextWrapping.Wrap; copy.Children.Add(hint);
@@ -128,7 +161,7 @@ internal static class Studio
 
     public static Border Card(UIElement content, int padding = 16) => new()
     {
-        Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9),
+        Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11),
         Padding = new Thickness(padding), Child = content
     };
 }

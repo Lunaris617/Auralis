@@ -65,8 +65,7 @@ public sealed class AsioWorkspace : UserControl, IDisposable
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => RefreshStatus(), Dispatcher);
         _applyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _applyTimer.Tick += async (_, _) => { _applyTimer.Stop(); await Guard(ConnectAsync); };
-        Loaded += (_, _) => { if (!_disposed) { Refresh(); _timer.Start(); } };
-        Unloaded += (_, _) => _timer.Stop();
+        _timer.Stop();
         RefreshDrivers(); SetMode(AsioRoutingMode.HardwareIo);
     }
 
@@ -469,6 +468,8 @@ public sealed class AsioWorkspace : UserControl, IDisposable
     private static int SelectedNumber(ComboBox field, string name) => field.SelectedItem is int number ? number : throw new InvalidOperationException("请选择" + name + "。");
     private void ShowError(Exception error) { _notice.Text = error.Message; _notice.Foreground = Warning; }
     private void ReleaseConnection() { _router?.Dispose(); _router = null; var session = _session; var bridge = _bridge; _session = null; _bridge = null; _connectedConfiguration = null; _connectionSettings = null; if (session is not null) session.Dispose(); else bridge?.Dispose(); }
+    internal void SetPolling(bool active) => _timer.IsEnabled = active && !_disposed;
+
     public void Dispose() { if (_disposed) return; EnsureStopped(); _timer.Stop(); _applyTimer.Stop(); _lifetime.Cancel(); ReleaseConnection(); _lifetime.Dispose(); _disposed = true; }
     private static IEnumerable<int> ValidBuffers(AsioDriverCapabilities capability)
     {

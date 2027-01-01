@@ -36,8 +36,7 @@ public sealed class ApplicationMixerWorkspace : UserControl, IDisposable
         _refreshTimer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background,
             async (_, _) => { if (_automatic.IsChecked == true && !IsEditing) await RefreshAsync(false); }, Dispatcher);
         _refreshTimer.Stop();
-        Loaded += async (_, _) => { if (_disposed) return; _refreshTimer.Start(); await RefreshAsync(true); };
-        Unloaded += (_, _) => _refreshTimer.Stop();
+        Loaded += async (_, _) => { if (!_disposed && _refreshTimer.IsEnabled) await RefreshAsync(true); };
     }
 
     private bool IsEditing => _pendingWrites != 0 || _rows.Any(x => x.Delay.IsEnabled || x.Volume.IsMouseCaptureWithin || x.Volume.IsKeyboardFocusWithin);
@@ -176,6 +175,8 @@ public sealed class ApplicationMixerWorkspace : UserControl, IDisposable
     private static UIElement Cell(UIElement element, int column) { Grid.SetColumn(element, column); return element; }
     private static TextBlock Text(string value, double size, FontWeight? weight = null, Brush? color = null) => new() { Text = value, FontSize = size, FontWeight = weight ?? FontWeights.Normal, Foreground = color ?? Ink };
     private static Brush ColorBrush(string value) { var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value)); brush.Freeze(); return brush; }
+    internal void SetPolling(bool active) => _refreshTimer.IsEnabled = active && !_disposed;
+
     public void Dispose()
     {
         if (_disposed) return; _disposed = true; _refreshTimer.Stop(); foreach (var row in _rows) row.Delay.Stop(); _rows.Clear();

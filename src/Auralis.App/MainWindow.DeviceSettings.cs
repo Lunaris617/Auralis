@@ -78,7 +78,7 @@ public sealed partial class MainWindow
         }
         else if (external || (!capture && DeviceId() is null && !virtualDevice))
         {
-            var note = Text(external ? "软件链路：ASIO 格式在 ASIO 工作区设置；网络传输使用 Master 格式。" : "内部总线：未绑定播放设备。在混音台的设备下拉框选择硬件输出。", 11, Muted); note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(0, 9, 0, 0); column.Children.Add(note);
+            var note = Text(external ? "软件链路：ASIO 格式在 ASIO 工作区设置。" : "内部总线：未绑定播放设备。在混音台的设备下拉框选择硬件输出。", 11, Muted); note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(0, 9, 0, 0); column.Children.Add(note);
         }
         else
         {
@@ -112,7 +112,7 @@ public sealed partial class MainWindow
 
     private string DeviceSettingsName(string id, bool capture)
     {
-        string? deviceId = capture ? Input(id).DeviceId : Output(id).DeviceId; if (deviceId == "external") return "ASIO / 网络 / 播放器";
+        string? deviceId = capture ? Input(id).DeviceId : Output(id).DeviceId; if (deviceId == "external") return "ASIO / 播放器";
         var device = _devices.FirstOrDefault(item => item.Id == deviceId) ?? (deviceId == "default" ? _devices.FirstOrDefault(item => !item.IsCapture && item.IsDefault) : null); if (device is not null) return VirtualDeviceNaming.GetDisplayName(device.Name);
         if (capture && deviceId is null) return Input(id).ExpectedDeviceName is { Length: > 0 } expected ? VirtualDeviceNaming.GetDisplayName(expected) : "自动输入";
         if (!capture && deviceId is null) return OutputBusAddressing.IsVirtual(_configuration, Output(id)) ? $"虚拟总线 {OutputBusAddressing.GetAddress(_configuration, Output(id))[1..]}" : "未绑定设备"; return "设备不可用";
@@ -134,7 +134,7 @@ public sealed partial class MainWindow
 
     private static void SetActualDeviceStatus(TextBlock label, DeviceStreamStatus? device, bool external)
     {
-        label.Foreground = device is null || !device.IsActive ? Muted : Teal; if (device is null) { label.Text = external ? "实际格式：由对应 ASIO / 网络链路报告" : "实际格式：尚未打开设备"; label.ToolTip = null; return; }
+        label.Foreground = device is null || !device.IsActive ? Muted : Teal; if (device is null) { label.Text = external ? "实际格式：由对应 ASIO / 播放器链路报告" : "实际格式：尚未打开设备"; label.ToolTip = null; return; }
         string bits = DeviceBitLabel(device.BitsPerSample, device.ContainerBits, device.IsFloat); string buffer = $"Buffer {device.BufferFrames} samples · {device.BufferFrames * 1000.0 / Math.Max(1, device.SampleRate):0.##} ms";
         if (device.IsVirtualBridge)
         {

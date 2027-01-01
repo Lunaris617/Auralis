@@ -68,7 +68,8 @@ internal sealed class TrayIcon : IDisposable
         if ((uint)message == _taskbarCreated) { IsAvailable = false; AddToShell(); }
         if (message != CallbackMessage) return 0;
         var action = (int)((long)lParam & 0xffff);
-        if (action is 0x203 or 0x400 or 0x401 or 0x405) _restore();
+        // NIN_POPUPOPEN (0x405) is a hover notification, never an open request.
+        if (action is 0x203 or 0x400 or 0x401) _restore();
         else if (action is 0x205 or 0x7b)
         {
             // Foreground ownership lets Escape and clicks outside dismiss the popup normally.

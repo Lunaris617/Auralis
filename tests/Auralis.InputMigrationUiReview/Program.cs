@@ -79,6 +79,10 @@ internal static class Program
     private static object? Call(object target, string name, params object?[] args) => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(target, args);
     private static string? SelectedId(object item) => (string?)item.GetType().GetProperty("Id")!.GetValue(item);
     private static string? SelectedId(ComboBox picker) => SelectedId(picker.SelectedItem);
-    private static ComboBox Find(MainWindow window, string name) => Descendants((DependencyObject)window.Content).OfType<ComboBox>().Single(item => AutomationProperties.GetName(item) == name);
+    private static ComboBox Find(MainWindow window, string name)
+    {
+        Call(window, "ArrangeSmokeSurface");
+        return Descendants((DependencyObject)window.Content).OfType<ComboBox>().Single(item => AutomationProperties.GetName(item) == name);
+    }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent) { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++) { var child = VisualTreeHelper.GetChild(parent, i); yield return child; foreach (var nested in Descendants(child)) yield return nested; } }
 }

@@ -119,10 +119,12 @@ function Register-AuralisInstallationStartup([string]$InstallPath,[string]$UserS
     Assert-AuralisStartupInstallation $root
     $executable = Join-Path $root 'app/Auralis.exe'
     $name = 'Auralis-ConsoleStartup-' + $sid.Value
-    $command = '"' + (Join-Path ([Environment]::SystemDirectory) 'schtasks.exe') + '" /Run /TN "' + $name + '"'
+    $legacyCommand = '"' + (Join-Path ([Environment]::SystemDirectory) 'schtasks.exe') + '" /Run /TN "' + $name + '"'
     $direct = '"' + $executable + '"'
+    $command = $direct + ' --startup-task'
+    if ($command.Length -gt 260) { throw 'The login command exceeds the Windows Run key limit.' }
     $previous = Get-AuralisStartupUserState $sid.Value
-    if (@($null,'',$direct,($direct + ' --startup'),$command) -notcontains $previous.Run -or
+    if (@($null,'',$direct,($direct + ' --startup'),$legacyCommand,$command) -notcontains $previous.Run -or
         ($previous.Marker -and $previous.Marker -ine $name)) { throw 'Another Auralis startup registration is present. It was preserved.' }
     $task = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
     Assert-AuralisStartupTask $task $executable $sid.Value
@@ -172,7 +174,7 @@ function Remove-AuralisInstallationStartup([string]$InstallPath) {
         $state = $null
         try { $state = Get-AuralisStartupUserState $sid } catch { }
         if ($null -ne $state) {
-            if ($state.Run -ieq $command -or $state.Run -ieq ('"' + $executable + '" --startup')) { $state.Run=$null }
+            if ($state.Run -ieq $command -or $state.Run -ieq ('"' + $executable + '" --startup-task') -or $state.Run -ieq ('"' + $executable + '" --startup')) { $state.Run=$null }
             if ($state.Marker -ieq $task.TaskName) { $state.Marker=$null }
             Set-AuralisStartupUserState $state
         }

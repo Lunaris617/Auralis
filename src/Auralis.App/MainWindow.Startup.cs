@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -17,7 +17,20 @@ internal static class ConsoleStartup
     private static readonly string LegacyDirectCommand = "\"" + Exe + "\"";
     private static readonly string DirectCommand = LegacyDirectCommand + " --startup";
     private static readonly string TaskName = "Auralis-ConsoleStartup-" + System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
-    private static readonly string ScheduledCommand = "\"" + Path.Combine(Environment.SystemDirectory, "schtasks.exe") + "\" /Run /TN \"" + TaskName + "\"";
+    private static readonly string LegacyScheduledCommand = "\"" + Path.Combine(Environment.SystemDirectory, "schtasks.exe") + "\" /Run /TN \"" + TaskName + "\"";
+
+    private static readonly string ScheduledCommand = LegacyDirectCommand + " --startup-task";
+
+    // The GUI login entry asks Windows for the existing per-user task without
+    // opening a console. The task itself always runs Auralis with --startup.
+    internal static void RunRegisteredTask()
+    {
+        if (Command != ScheduledCommand) throw new InvalidOperationException("没有为当前用户登记 Auralis 登录任务。");
+        dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!)!;
+        scheduler.Connect();
+        dynamic task = scheduler.GetFolder(@"\").GetTask(TaskName);
+        task.Run(null);
+    }
 
     private static string SelectCommand(object? configuredTask) =>
         configuredTask is string task && string.Equals(task, TaskName, StringComparison.OrdinalIgnoreCase)
@@ -42,6 +55,7 @@ internal static class ConsoleStartup
         value is string text &&
         (string.Equals(text, DirectCommand, StringComparison.OrdinalIgnoreCase) ||
          string.Equals(text, LegacyDirectCommand, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(text, LegacyScheduledCommand, StringComparison.OrdinalIgnoreCase) ||
          string.Equals(text, ScheduledCommand, StringComparison.OrdinalIgnoreCase));
 
     public static void Write(bool enabled)

@@ -13,7 +13,7 @@ namespace Auralis.App;
 
 public sealed partial class MainWindow
 {
-    private const double CaptionHeight = 48;
+    private const double CaptionHeight = 42;
     private Button? _maximizeWindowButton;
     private HwndSource? _shellSource;
 
@@ -52,16 +52,9 @@ public sealed partial class MainWindow
         identity.Children.Add(new Image { Source = Icon, Width = 26, Height = 26, Margin = new Thickness(0, 0, 8, 0) });
         identity.Children.Add(Text("Auralis", 17, null, FontWeights.SemiBold));
         identity.Children.Add(Studio.Divider(true)); title.Children.Add(identity);
-        var scene = new DockPanel { LastChildFill = true, VerticalAlignment = VerticalAlignment.Center };
-        var chevron = Studio.Icon("down", 14, Muted); DockPanel.SetDock(chevron, Dock.Right); chevron.Margin = new Thickness(9, 0, 0, 0); scene.Children.Add(chevron);
-        _sceneName.TextTrimming = TextTrimming.CharacterEllipsis; scene.Children.Add(_sceneName);
-        var scenes = new Button { Content = scene, HorizontalAlignment = HorizontalAlignment.Left, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(9, 5, 9, 5), ToolTip = "管理工作场景" };
-        scenes.Click += (_, _) => SwitchWorkspace("scenes"); WindowChrome.SetIsHitTestVisibleInChrome(scenes, true); Grid.SetColumn(scenes, 1); title.Children.Add(scenes);
+        var section = Studio.Label("音频工作站", 13, Studio.Soft);
+        Grid.SetColumn(section, 1); title.Children.Add(section);
         var files = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var open = Studio.ActionButton("open", "打开场景", iconOnly: true); open.Click += async (_, _) => await ImportProfileAsync(); _topologyControls.Add(open);
-        var save = Studio.ActionButton("save", "保存场景", iconOnly: true); save.Click += (_, _) => SaveProfile();
-        var export = Studio.ActionButton("export", "导出场景", iconOnly: true); export.Click += (_, _) => ExportProfile();
-        foreach (var button in new[] { open, save, export }) files.Children.Add(button);
         var menu = Studio.ActionButton("menu", "Auralis 菜单", iconOnly: true);
         var commands = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom }; var quit = new MenuItem { Header = "退出 Auralis" }; quit.Click += async (_, _) => await ExitApplicationAsync(); commands.Items.Add(quit); menu.ContextMenu = commands;
         menu.Click += (_, _) => { commands.PlacementTarget = menu; commands.IsOpen = true; }; files.Children.Add(menu); files.Children.Add(Studio.Divider(true));

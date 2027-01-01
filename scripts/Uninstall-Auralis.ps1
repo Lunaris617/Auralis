@@ -163,7 +163,7 @@ $startupKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Micro
 if ($null -ne $startupKey) {
     try {
         $consoleCommand = '"' + (Join-Path $installPath 'app\Auralis.exe') + '"'
-        if (@($consoleCommand, ($consoleCommand + ' --startup')) -contains $startupKey.GetValue('Auralis')) { $startupKey.DeleteValue('Auralis', $false) }
+        if (@($consoleCommand, ($consoleCommand + ' --startup'), ($consoleCommand + ' --startup-task')) -contains $startupKey.GetValue('Auralis')) { $startupKey.DeleteValue('Auralis', $false) }
     } finally { $startupKey.Dispose() }
 }
 # Trust is removed after all owned devices have been removed successfully.

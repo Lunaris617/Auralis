@@ -112,7 +112,7 @@ public sealed partial class MainWindow
     private void ValidateSystemAudioSignalPathCore(string targetDeviceId, EngineStatus status, MixerConfiguration? active)
     {
         if (!status.IsRunning || _busy) throw new InvalidOperationException("请先让音频引擎正常运行，再接管系统声音。");
-        if (active is null) throw new InvalidOperationException("引擎尚未应用场景。");
+        if (active is null) throw new InvalidOperationException("引擎尚未应用音频配置。");
         var capture = status.Devices?.FirstOrDefault(device => device.IsVirtualBridge && device.IsCapture && device.DeviceId == targetDeviceId);
         if (capture is null) throw new InvalidOperationException("当前引擎未连接所选虚拟输入。请在输入条中选择它，再接管系统声音。");
         var input = active.Inputs.FirstOrDefault(input => input.Id == capture.StripId);

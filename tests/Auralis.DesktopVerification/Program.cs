@@ -39,6 +39,7 @@ internal static class Program
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             LoadStyles(application);
             VerifyNativeTray();
+            VerifySilentStartup();
             VerifySyntheticGainResponse();
             VerifyAutomaticStartupFailureAndRetry();
             VerifyMainWindow();
@@ -100,6 +101,8 @@ internal static class Program
             Check("tooltip-limited-to-shell-buffer", tip.Length == 127 && tip.All(character => character == '测'));
             Check("native-notifyicondata-x64-layout", (uint)Get(data, "Size")! == Marshal.SizeOf(data.GetType()) && Marshal.SizeOf(data.GetType()) == 976);
             var callback = (int)TrayType.GetField("CallbackMessage", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue()!;
+            SendMessage(window, callback, 0, 0x405);
+            Check("tray-hover-does-not-open-console", restoreCount == 0);
             SendMessage(window, callback, 0, 0x400);
             SendMessage(window, callback, 0, 0x401);
             SendMessage(window, callback, 0, 0x203);
@@ -120,6 +123,37 @@ internal static class Program
             Check("native-tray-dispose-idempotent-removes-icon", !(bool)Get(tray, "IsAvailable")! && QueryIcon(window) != 0 && (nint)Get(tray, "_icon")! == 0);
         }
         finally { if (tray is IDisposable disposable) disposable.Dispose(); owner.Close(); }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint hwnd);
+
+    private static void VerifySilentStartup()
+    {
+        var window = (MainWindow)Activator.CreateInstance(typeof(MainWindow), InstanceMembers, null, [true], null)!;
+        MainWindowUnderTest = window;
+        Invoke(window, "BeginSmokeTesting");
+        Invoke(window, "ConfigureLoginStartup", true);
+        var everVisible = false;
+        window.IsVisibleChanged += (_, _) => everVisible |= window.IsVisible;
+        PumpUntil((Task)Invoke(window, "StartInTrayAsync")!);
+        Pump();
+        var handle = new WindowInteropHelper(window).Handle;
+        Check("startup-hwnd-never-shown-or-on-taskbar", handle != 0 && !IsWindowVisible(handle) && !everVisible && !window.ShowInTaskbar);
+        Check("login-defers-workspace-and-meters", window.Content is null && !(bool)Get(window, "_presenting")!);
+        Invoke(window, "RestoreFromTray"); Pump();
+        window.VerifyStartup();
+        Check("restore-builds-visible-console", window.IsVisible && window.Opacity == 1 && (bool)Get(window, "_presenting")!);
+        Invoke(window, "SwitchWorkspace", "media"); Pump();
+        var media = ((ContentControl)Get(window, "_workspace")!).Content;
+        var timer = (DispatcherTimer)Get(media, "_timer")!;
+        Check("active-page-polls", timer.IsEnabled);
+        Invoke(window, "SwitchWorkspace", "console"); Pump();
+        Check("inactive-page-idles", !timer.IsEnabled);
+        Invoke(window, "SwitchWorkspace", "media"); window.Hide(); Pump();
+        Check("hidden-window-idles", !timer.IsEnabled && !(bool)Get(window, "_presenting")!);
+        PumpUntil((Task)Invoke(window, "ExitApplicationAsync")!);
+        MainWindowUnderTest = null;
     }
 
     private static void VerifyMainWindow()
@@ -167,11 +201,19 @@ internal static class Program
         MainWindowUnderTest = null;
     }
 
+    private sealed class NoDriverReceipt : IDriverRecoveryProcessBackend
+    {
+        public bool FileExists(string path) => false;
+        public Task<DriverRecoveryProcessResult> RunAsync(ProcessStartInfo startInfo) =>
+            throw new InvalidOperationException("The offline test must not launch a driver helper.");
+    }
+
     private static void VerifyAutomaticStartupFailureAndRetry()
     {
         var window = new MainWindow(); MainWindowUnderTest = window;
         Invoke(window, "BeginSmokeTesting"); Invoke(window, "ConfigureSmokeChannels", 3, 3);
         var engine = (AudioEngine)Get(window, "_engine")!;
+        Set(window, "_driverRecoveryClient", new DriverRecoveryClient(new NoDriverReceipt()));
         int starts = 0, lastBuffer = 0;
         // The public pre-start validator runs before the worker or any WASAPI client is created.
         engine.ConfigurationValidating += configuration =>
@@ -241,7 +283,7 @@ internal static class Program
         try
         {
             Set(window, "_smokeTesting", true);
-            Invoke(window, "SwitchConsoleBank", true);
+            Invoke(window, "SelectChannel", original.Outputs[0].Id);
             Invoke(window, "ShowChannelEffects", original.Outputs[0].Id);
             ((TabControl)Get(window, "_effectsTabs")!).SelectedIndex = 1;
             var oldLimiter = original.Outputs[0].PeakLimiter;
@@ -259,7 +301,7 @@ internal static class Program
         }
         finally
         {
-            Set(window, "_configuration", original); Invoke(window, "SwitchConsoleBank", false);
+            Set(window, "_configuration", original); Invoke(window, "SelectChannel", original.Inputs[0].Id);
             Invoke(window, "SwitchWorkspace", "console");
             Invoke(window, "RebuildMixer"); Set(window, "_smokeTesting", originalSmoke);
         }
@@ -276,7 +318,7 @@ internal static class Program
     {
         var original = (MixerConfiguration)Get(window, "_configuration")!;
         var originalDevices = Get(window, "_devices");
-        bool originalSmoke = (bool)Get(window, "_smokeTesting")!, originalBank = (bool)Get(window, "_outputBank")!, originalDirty = (bool)Get(window, "_dirty")!;
+        bool originalSmoke = (bool)Get(window, "_smokeTesting")!, originalDirty = (bool)Get(window, "_dirty")!;
         var configuration = MixerConfiguration.CreateDefault(3, 3);
         configuration.Outputs[0].BusAddress = "A1"; configuration.Outputs[1].BusAddress = "B1"; configuration.Outputs[2].BusAddress = "A3";
         AudioDeviceInfo[] devices =
@@ -294,13 +336,18 @@ internal static class Program
         try
         {
             Set(window, "_smokeTesting", true); Set(window, "_configuration", configuration); Set(window, "_devices", devices);
-            Set(window, "_outputBank", false); Invoke(window, "RebuildMixer");
-            var host = (Panel)Get(window, "_stripHost")!;
-            ComboBox Picker(int index) => LogicalDescendants<ComboBox>(host.Children[index]).Single(box => box.Items.OfType<object>().Any(item => item.GetType().Name == "DeviceOption"));
+            Invoke(window, "RebuildMixer");
+            var host = (ContentControl)Get(window, "_channelTools")!;
+            bool output = false;
+            ComboBox Picker(int index)
+            {
+                Invoke(window, "SelectChannel", output ? configuration.Outputs[index].Id : configuration.Inputs[index].Id);
+                return LogicalDescendants<ComboBox>(host).Single(box => box.Items.OfType<object>().Any(item => item.GetType().Name == "DeviceOption"));
+            }
             string[] Ids(ComboBox box) => box.Items.OfType<object>().Select(item => (string?)Get(item, "Id")).Where(id => id is not (null or "external" or "default")).Cast<string>().OrderBy(id => id, StringComparer.Ordinal).ToArray();
             bool HasOnly(ComboBox box, params string[] expected) => Ids(box).SequenceEqual(expected.OrderBy(id => id, StringComparer.Ordinal));
             Check("actual-input-picker-offers-physical-and-foreign-capture-without-own-endpoints", HasOnly(Picker(0), "physical-capture", "foreign-capture"));
-            Set(window, "_outputBank", true); Invoke(window, "RebuildMixer");
+            output = true;
             Check("actual-A-picker-excludes-all-own-virtual-directions", HasOnly(Picker(0), "physical-render", "foreign-render"));
             Check("actual-B-picker-offers-only-own-bus-capture", HasOnly(Picker(1), "bus-capture-1", "bus-capture-3"));
             var bus = Picker(1); bus.SelectedItem = bus.Items.OfType<object>().Single(item => (string?)Get(item, "Id") == "bus-capture-3"); Pump();
@@ -315,7 +362,7 @@ internal static class Program
         }
         finally
         {
-            Set(window, "_configuration", original); Set(window, "_devices", originalDevices); Set(window, "_outputBank", originalBank);
+            Set(window, "_configuration", original); Set(window, "_devices", originalDevices);
             Invoke(window, "RebuildMixer"); Set(window, "_smokeTesting", originalSmoke); Set(window, "_dirty", originalDirty);
         }
     }
