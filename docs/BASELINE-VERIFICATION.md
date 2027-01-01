@@ -27,3 +27,11 @@ The new test-signed installer passed its read-only archive verification. GPLv3, 
 The validation installer SHA256 is 13558DB496C33D6C081C84372333211EF35DBB280B7C7CA7AFAA83EB351C4CA5. The user's original reference installer remains unchanged and has SHA256 3DFC5B78E4786A4B9C0833A30BD4A1F31B8449094C850CD4A826A41E54B76DEA.
 
 The original third-party driver sources retain their existing whitespace and copyright notices. Windows restart, sleep/resume, other hardware and other supported Windows releases were not newly tested in this workspace initialization.
+
+## Local source selection and version confirmation
+
+The independent tool extension passed on Windows PowerShell 5.1. Directory discovery passed 31 checks covering descendant-only traversal, nested roots, directory links, Auralis identity, multiple source versions, legacy layout, malformed XML and unknown or dynamic version declarations.
+
+The local tool passed 62 checks covering source selection and version confirmation before attachment and command dialogs, single and multiple matches, cancellation without writes, preservation of the unselected source tree, configuration backups, modern and legacy exports, and generated-source compilation with zero warnings or errors. WinForms controls and selection events were real; modal input and the installer build used harmless fixtures. Existing personal commands were not executed.
+
+The original 24 simulated installation and update scenarios also passed. A read-only check through the CMD entry found both real source copies in the workspace, each declaring version 0.4.0. These changes did not modify runtime hook code, the earlier working copy or the installed application.

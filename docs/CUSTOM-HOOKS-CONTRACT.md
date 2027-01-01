@@ -4,6 +4,17 @@
 
 用户自行通过本地 Configure-Custom-Patch.cmd 选择附件和填写命令。项目继续提供稳定挂钩点，不内置用户具体命令。现有安装、个人配置和旧工具保留，公开源码只含空配置默认值。
 
+## 保留的源码选择约定
+
+此约定同时覆盖独立工具的 Repository-Discovery.ps1、Source-SelectionDialog.ps1 和 Configure-Custom-Patch.ps1 中的源码选择入口。
+
+1. 工具只适配 Auralis。核对解决方案对应用项目的引用、AssemblyName 为 Auralis、RootNamespace 为 Auralis.App，以及完整的构建和配置接口标记，不能仅凭目录名接受其他软件。
+2. 交互启动先选择源码目录，再选择附件和填写命令。没有默认静默选中的源码位置。
+3. 只搜索所选目录及其子目录，绝不向父目录、兄弟目录或其他位置补查。跳过目录链接及常见构建缓存，找到完整源码根目录后不继续深入其内部。
+4. 列出每个结果的完整路径和源码版本。一个结果也显示确认界面，多个结果由用户选择；确认后才进入配置与构建。取消不得修改配置或触发构建。
+5. 从目标 Auralis.App.csproj 静态读取声明的 Version 或字面量 VersionPrefix、VersionSuffix。扫描不运行项目或脚本，不用旧产物推测版本。无法可靠读取时显示未知及原因，供用户核对后确认。
+6. 同时保留 OptionalLocal 和 LegacyGenerated 布局的目标路径与生成方式。不得在普通开发中删除旧布局兼容性。
+
 ## 保留的配置约定
 
 - schemaVersion 继续为 1。
@@ -48,6 +59,6 @@
 
 开始任务时阅读 AGENTS.md 和共享 noti.md。只修改任务相关代码，避免触碰本约定覆盖的区域。普通 GUI 改动保持这些文件和代码块不变即可。
 
-如果任务确实涉及接口本身，或发现实际兼容性故障，在 noti.md 记录涉及的挂钩点和修改原因，保留旧配置兼容性。修改后运行本地 Verify-LocalTools.ps1、tests/Verify-CustomPatch.ps1，以及对应的启动或恢复测试。不要静默更名字段、路径、阶段名、入口符号或改变命令执行次数。
+如果任务确实涉及接口本身，或发现实际兼容性故障，在 noti.md 记录涉及的挂钩点和修改原因，保留旧配置兼容性。修改源码选择或版本识别时，运行本地 Verify-RepositoryDiscovery.ps1 和 Verify-LocalTools.ps1。修改配置或执行集成时，还需运行 tests/Verify-CustomPatch.ps1 以及对应的启动或恢复测试。不要静默更名字段、路径、阶段名、入口符号或改变命令执行次数。
 
 新增兼容逻辑也应保持工具与项目的分离。配置工具、管理员注册脚本和用户注入内容继续留在本地，不推送 GitHub。

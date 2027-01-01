@@ -13,3 +13,9 @@ The project is GPL-3.0-only with retained upstream notices. Private signing mate
 The project owner has placed the custom command feature into compatibility maintenance. Read docs/CUSTOM-HOOKS-CONTRACT.md and preserve its hook locations, configuration fields, generated-source paths, exit-code rules and execution order. Normal GUI, UI and unrelated feature work must leave those blocks unchanged. Do not refactor or rename them as incidental cleanup.
 
 If a task directly concerns the interface or a concrete compatibility failure, record the reason and affected areas in ../noti.md, preserve existing configuration compatibility and run the local-tool and affected recovery verification. The contract identifies blocks inside larger files, so unrelated code in those files can still be maintained.
+
+# Stable local source selection
+
+The owner also requires the local tool's source selection contract to remain stable. It targets Auralis only, asks for a directory first, searches only that directory and its descendants, and shows each source version and full path for explicit confirmation before attachment selection, command input or building. Keep confirmation for both single and multiple matches, report an unknown version honestly and retain both generated-source layouts.
+
+The adjacent local-tools/custom-patch/Repository-Discovery.ps1, Source-SelectionDialog.ps1 and selection entry in Configure-Custom-Patch.ps1 are compatibility boundaries. Normal GUI and unrelated work must avoid incidental changes there. If directly maintaining discovery or version behavior, record the reason in ../noti.md and run Verify-RepositoryDiscovery.ps1 and Verify-LocalTools.ps1. See docs/CUSTOM-HOOKS-CONTRACT.md for the full contract. Keep the tool itself local.
