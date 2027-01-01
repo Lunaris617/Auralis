@@ -133,12 +133,12 @@ internal static class Program
 internal sealed class CommandLine
 {
     private readonly Dictionary<string, string?> _arguments = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> Flags = ["--worker", "--transport-probe", "--probe-transport", "--verify-package", "--extract-test", "--no-shortcuts", "--trust-test-certificate", "--help"];
-    private static readonly HashSet<string> Values = ["--pipe", "--token", "--parent", "--path", "--inputs", "--outputs", "--report", "--snapshot", "--preview", "--width", "--height", "--destination", "--recovery-action"];
+    private static readonly HashSet<string> Flags = ["--worker", "--transport-probe", "--probe-transport", "--verify-package", "--extract-test", "--no-shortcuts", "--trust-test-certificate", "--register-elevated-startup", "--help"];
+    private static readonly HashSet<string> Values = ["--pipe", "--token", "--parent", "--path", "--inputs", "--outputs", "--report", "--snapshot", "--preview", "--width", "--height", "--destination", "--recovery-action", "--startup-user-sid"];
     public bool Has(string name) => _arguments.ContainsKey(name);
     public string? Get(string name) => _arguments.GetValueOrDefault(name);
     public string Required(string name) => Get(name) ?? throw new ArgumentException("缺少参数：" + name);
-    public SetupOptions Options => new(Get("--path") ?? SetupEngine.DefaultInstallPath, Count("--inputs"), Count("--outputs"), !Has("--no-shortcuts"), Has("--trust-test-certificate"), RecoveryAction());
+    public SetupOptions Options => new(Get("--path") ?? SetupEngine.DefaultInstallPath, Count("--inputs"), Count("--outputs"), !Has("--no-shortcuts"), Has("--trust-test-certificate"), RecoveryAction(), Has("--register-elevated-startup"), Get("--startup-user-sid"));
     private string RecoveryAction() => Get("--recovery-action") is not { } action ? "none" : action is "restore-application" or "recover-driver" or "cleanup-committed" ? action : throw new ArgumentException("恢复操作无效。");
     private int Count(string key) => Get(key) is not { } raw ? 3 : int.TryParse(raw, out var count) && count is >= 1 and <= 10 ? count : throw new ArgumentException("通道数量必须为 1–10。");
     public static CommandLine Parse(string[] args)

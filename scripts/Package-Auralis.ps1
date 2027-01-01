@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Version = '0.4.0',
+    [string]$Version,
     [string]$OutputPath,
     [switch]$AppOnly,
     [switch]$TestSigned,
@@ -14,8 +14,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repository = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'Auralis.Version.ps1')
+if (!$Version) { $Version = Get-AuralisSourceVersion }
 if ($AppOnly -and $TestSigned) { throw 'AppOnly and TestSigned cannot be combined.' }
-if ($Version -notmatch '^\d+\.\d+\.\d+([-.][A-Za-z0-9.]+)?$') { throw 'Version must have the form 0.1.0 or 0.1.0-preview.1.' }
+if ($Version -notmatch '^[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?(?:[+][0-9A-Za-z.-]+)?$') { throw 'Version must have the form 0.1.0 or 0.1.0-preview.1.' }
 if (!$OutputPath) { $OutputPath = Join-Path $repository ("artifacts\Auralis-$Version-win-x64" + $(if ($AppOnly) { '-app-only' } else { '' })) }
 $resolvedOutput = [IO.Path]::GetFullPath($OutputPath).TrimEnd('\')
 if ($Plan) {
@@ -40,9 +42,9 @@ try {
         Copy-Item -LiteralPath $builtHelper -Destination (Join-Path $resolvedOutput 'helper') -Recurse
     } else {
         $selfContained = if ($FrameworkDependent) { 'false' } else { 'true' }
-        & $dotnet publish $appProject -c Release -r win-x64 --self-contained $selfContained -p:UseAppHost=true -o (Join-Path $resolvedOutput 'app')
+        & $dotnet publish $appProject -c Release -r win-x64 --self-contained $selfContained -p:UseAppHost=true ("-p:Version=$Version") -o (Join-Path $resolvedOutput 'app')
         if ($LASTEXITCODE -ne 0) { throw 'Publishing the control app failed.' }
-        & $dotnet publish $helperProject -c Release -r win-x64 --self-contained $selfContained -p:UseAppHost=true -o (Join-Path $resolvedOutput 'helper')
+        & $dotnet publish $helperProject -c Release -r win-x64 --self-contained $selfContained -p:UseAppHost=true ("-p:Version=$Version") -o (Join-Path $resolvedOutput 'helper')
         if ($LASTEXITCODE -ne 0) { throw 'Publishing the device helper failed.' }
     }
     foreach ($relative in @('app/Auralis.exe', 'app/Auralis.dll', 'app/Auralis.runtimeconfig.json', 'helper/Auralis.DeviceSetup.exe', 'helper/Auralis.DeviceSetup.dll', 'helper/Auralis.DeviceSetup.runtimeconfig.json')) {
@@ -96,7 +98,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $custom 'files') -Destination (Join-Path $resolvedOutput 'custom-files') -Recurse -Force
     }
     [void](New-Item -ItemType Directory -Path (Join-Path $resolvedOutput 'scripts'))
-    foreach ($script in @('Install-Auralis.ps1', 'Uninstall-Auralis.ps1', 'TestCertificate.ps1', 'Auralis.Upgrade.ps1', 'Auralis.Update.ps1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination (Join-Path $resolvedOutput ('scripts\' + $script)) }
+    foreach ($script in @('Install-Auralis.ps1', 'Uninstall-Auralis.ps1', 'TestCertificate.ps1', 'Auralis.Upgrade.ps1', 'Auralis.Update.ps1', 'Auralis.Startup.ps1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination (Join-Path $resolvedOutput ('scripts\' + $script)) }
     if ($IncludeAsio) {
         . (Join-Path $PSScriptRoot 'Package-AsioPayload.ps1')
         Copy-AuralisAsioPayload -Repository $repository -PackagePath $resolvedOutput

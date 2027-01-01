@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Version = '0.4.0',
+    [string]$Version,
     [string]$OutputPath,
     [string]$PackagePath,
     [switch]$AppOnly,
@@ -12,8 +12,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repository = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'Auralis.Version.ps1')
+if (!$Version) { $Version = Get-AuralisSourceVersion }
 if ($AppOnly -and $TestSigned) { throw 'AppOnly and TestSigned cannot be combined.' }
-if ($Version -notmatch '^[0-9]+[.][0-9]+[.][0-9]+([-.][A-Za-z0-9.]+)?$') { throw 'Invalid version.' }
+if ($Version -notmatch '^[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?(?:[+][0-9A-Za-z.-]+)?$') { throw 'Invalid version.' }
 if (!$OutputPath) { $OutputPath = Join-Path $repository ("artifacts\Auralis-Setup-$Version-win-x64.exe") }
 $output = [IO.Path]::GetFullPath($OutputPath)
 if ([IO.Path]::GetExtension($output) -ine '.exe') { throw 'Installer output must be an .exe file.' }

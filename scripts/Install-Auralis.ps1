@@ -10,12 +10,18 @@ param(
     [switch]$Wizard,
     [switch]$Plan,
     [switch]$NoShortcut,
+    [switch]$RegisterElevatedStartup,
+    [string]$StartupUserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value,
     [ValidateSet('none', 'restore-application', 'recover-driver', 'cleanup-committed')][string]$RecoveryAction = 'none'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($AppOnly -and ($TestSigned -or $TrustTestCertificate)) { throw 'AppOnly cannot request test-driver trust.' }
 if ($TrustTestCertificate -and !$TestSigned) { throw 'TrustTestCertificate requires TestSigned.' }
+if ($RegisterElevatedStartup -and $RecoveryAction -cne 'none') { throw 'Recovery cannot request a new startup registration.' }
+if ($RegisterElevatedStartup -and $StartupUserSid -notmatch '^S-1-5-21-[0-9-]+$') { throw 'Invalid requesting user SID for startup registration.' }
+if ($RegisterElevatedStartup -and $RecoveryAction -cne 'none') { throw 'Recovery cannot request a new startup registration.' }
+if ($RegisterElevatedStartup -and $StartupUserSid -notmatch '^S-1-(?:5-21|12-1)-[0-9-]+$') { throw 'Invalid requesting user SID for startup registration.' }
 
 function Assert-NoReparsePath([string]$Path) {
     $current = [IO.Path]::GetFullPath($Path)
@@ -189,13 +195,13 @@ function Show-SetupWizard {
     Add-Type -AssemblyName PresentationFramework
     Add-Type -AssemblyName System.Windows.Forms
     [xml]$markup = @'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Auralis Setup" Width="590" Height="550" ResizeMode="NoResize" WindowStartupLocation="CenterScreen" Background="#11181D" Foreground="#EDF5F6" FontFamily="Segoe UI">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Auralis Setup" Width="590" Height="600" ResizeMode="NoResize" WindowStartupLocation="CenterScreen" Background="#11181D" Foreground="#EDF5F6" FontFamily="Segoe UI">
   <Grid Margin="30"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel Grid.Row="0"><TextBlock Text="AURALIS" FontSize="28" FontWeight="SemiBold" Foreground="#68E0C2"/><TextBlock Margin="0,8,0,24" Text="Virtual audio routing and mixing" Foreground="#A0B2BC"/></StackPanel>
     <TextBlock Grid.Row="1" Text="Select installed channel limits (1-10 each)" Margin="0,0,0,12"/>
     <Grid Grid.Row="2" Margin="0,0,0,22"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Virtual inputs"/><ComboBox x:Name="Inputs" Margin="0,8,18,0" Height="32"/></StackPanel><StackPanel Grid.Column="1"><TextBlock Text="Output buses"/><ComboBox x:Name="Outputs" Margin="0,8,0,0" Height="32"/></StackPanel></Grid>
     <StackPanel Grid.Row="3"><TextBlock Text="Installation folder (must be named Auralis)"/><DockPanel Margin="0,8,0,18"><Button x:Name="Browse" DockPanel.Dock="Right" Width="80" Content="Browse"/><TextBox x:Name="Destination" Padding="7" Margin="0,0,8,0"/></DockPanel></StackPanel>
-    <CheckBox Grid.Row="4" x:Name="AppOnly" Content="Install control app and engine only (no virtual devices)" Foreground="#EDF5F6" Margin="0,0,0,14"/>
+    <StackPanel Grid.Row="4"><CheckBox x:Name="AppOnly" Content="Install control app and engine only (no virtual devices)" Foreground="#EDF5F6" Margin="0,0,0,14"/><CheckBox x:Name="ElevatedStartup" Content="Register administrator login startup (keep existing preferences on update)" Foreground="#EDF5F6" Margin="0,0,0,14"/></StackPanel>
     <TextBlock Grid.Row="5" TextWrapping="Wrap" Foreground="#A0B2BC" Text="Full installation requires a trusted signed driver package and administrator approval. No audio defaults or Windows security settings are changed."/>
     <TextBlock Grid.Row="6" x:Name="Status" Margin="0,16,0,8" TextWrapping="Wrap" Foreground="#68E0C2"/>
     <Button Grid.Row="7" x:Name="Install" Content="Install Auralis" Height="42" Background="#68E0C2" Foreground="#0B1717" FontWeight="SemiBold"/>
@@ -219,12 +225,15 @@ function Show-SetupWizard {
     $setupScript = $PSCommandPath
     $wizardPayload = $PayloadRoot
     $wizardTestSigned = [bool]$TestSigned
+    $wizardStartupUserSid = $StartupUserSid
+    $startupCheck = $window.FindName('ElevatedStartup')
+    $startupCheck.IsChecked = [bool]$RegisterElevatedStartup
     $installButton.Add_Click({
         try {
             $installButton.IsEnabled = $false
             $status.Text = 'Validating package and preparing installation...'
             $window.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Render)
-            $parameters = @{ InputCount = [int]$inputs.SelectedItem; OutputCount = [int]$outputs.SelectedItem; InstallPath = $destination.Text; PayloadRoot = $wizardPayload; AppOnly = [bool]$appOnlyCheck.IsChecked }
+            $parameters = @{ InputCount = [int]$inputs.SelectedItem; OutputCount = [int]$outputs.SelectedItem; InstallPath = $destination.Text; PayloadRoot = $wizardPayload; AppOnly = [bool]$appOnlyCheck.IsChecked; RegisterElevatedStartup = [bool]$startupCheck.IsChecked; StartupUserSid = $wizardStartupUserSid }
             if ($wizardTestSigned -and !$appOnlyCheck.IsChecked) {
                 $answer = [Windows.MessageBox]::Show('This package includes a self-signed driver. Windows will install the driver and report the result. Do you explicitly consent to add the bundled Auralis public certificate to LocalMachine Root and TrustedPublisher? Certificate trust does not change driver-loading policy.', 'Auralis driver certificate', [Windows.MessageBoxButton]::YesNo, [Windows.MessageBoxImage]::Warning, [Windows.MessageBoxResult]::No)
                 if ($answer -ne [Windows.MessageBoxResult]::Yes) { throw 'Test-certificate trust was not accepted. No installation was started.' }
@@ -263,6 +272,9 @@ $installPlan.driverSigningMode = $(if ($AppOnly) { 'none' } elseif ($TestSigned)
 $installPlan.performsEnvironmentPreflight = $false
 $installPlan.driverPolicyEnforcedBy = 'Windows'
 $installPlan.supportsInPlaceUpdate = $true
+$installPlan.registerElevatedStartup = [bool]$RegisterElevatedStartup
+$installPlan.startupUserSid = $(if ($RegisterElevatedStartup) { $StartupUserSid } else { $null })
+$installPlan.preservesExistingStartup = $true
 $installPlan.preservesUserProfiles = $true
 $installPlan.updateAllowsQuotaReduction = $false
 $installPlan.recoveryAction = $RecoveryAction
@@ -280,7 +292,7 @@ if ($RecoveryAction -ceq 'none' -and [bool]$payloadTestSigned -ne [bool]$TestSig
 Write-Output 'AURALIS_PROGRESS|validate|Checking package and installation requirements.'
 if ([Environment]::Is64BitOperatingSystem -eq $false -or [Environment]::Is64BitProcess -eq $false) { throw 'Run the x64 installer on 64-bit Windows.' }
 if (!(Test-Path -LiteralPath (Join-Path $resolvedPayload 'app\coreclr.dll') -PathType Leaf) -or !(Test-Path -LiteralPath (Join-Path $resolvedPayload 'helper\coreclr.dll') -PathType Leaf)) { Assert-DesktopRuntime }
-foreach ($requiredFile in @($helperPath, $appPath, (Join-Path $resolvedPayload 'app\Auralis.runtimeconfig.json'), $testTrustScript, (Join-Path $resolvedPayload 'scripts\Uninstall-Auralis.ps1'), (Join-Path $resolvedPayload 'scripts\Auralis.Upgrade.ps1'), (Join-Path $resolvedPayload 'scripts\Auralis.Update.ps1'))) {
+foreach ($requiredFile in @($helperPath, $appPath, (Join-Path $resolvedPayload 'app\Auralis.runtimeconfig.json'), $testTrustScript, (Join-Path $resolvedPayload 'scripts\Uninstall-Auralis.ps1'), (Join-Path $resolvedPayload 'scripts\Auralis.Upgrade.ps1'), (Join-Path $resolvedPayload 'scripts\Auralis.Update.ps1'), (Join-Path $resolvedPayload 'scripts\Auralis.Startup.ps1'))) {
     if (!(Test-Path -LiteralPath $requiredFile -PathType Leaf)) { throw "Incomplete package. Missing: $requiredFile. Run scripts\Package-Auralis.ps1 first." }
 }
 if ($includesAsio) {
@@ -306,10 +318,15 @@ if ($RecoveryAction -ceq 'none' -and !$AppOnly) {
     }
 }
 if (!(Test-Administrator)) {
+    if ($RegisterElevatedStartup) {
+        . (Join-Path $PSScriptRoot 'Auralis.Startup.ps1')
+        if ($StartupUserSid -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -and !(Test-AuralisStartupAccount)) { throw 'Administrator startup requires the signed-in user to belong to local Administrators.' }
+    }
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Quote-Argument $PSCommandPath), '-InputCount', $InputCount, '-OutputCount', $OutputCount, '-InstallPath', (Quote-Argument $resolvedInstallPath), '-PayloadRoot', (Quote-Argument $resolvedPayload))
     if ($AppOnly) { $arguments += '-AppOnly' }; if ($NoShortcut) { $arguments += '-NoShortcut' }
     if ($TestSigned) { $arguments += @('-TestSigned', '-TrustTestCertificate') }
     if ($RecoveryAction -cne 'none') { $arguments += @('-RecoveryAction', $RecoveryAction) }
+    if ($RegisterElevatedStartup) { $arguments += @('-RegisterElevatedStartup', '-StartupUserSid', $StartupUserSid) }
     $elevationHost = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $process = Start-Process -FilePath $elevationHost -Verb RunAs -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
     if ($process.ExitCode -ne 0) { throw "Elevated setup failed (exit $($process.ExitCode)). Run setup from an elevated PowerShell window to view the detailed error." }
@@ -324,6 +341,7 @@ Assert-NoReparsePath $dataPath
 if ($resolvedInstallPath -ieq $dataPath -or $resolvedInstallPath.StartsWith($dataPath + '\', [StringComparison]::OrdinalIgnoreCase) -or $dataPath.StartsWith($resolvedInstallPath + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'The installation folder must not overlap the Auralis ProgramData folder.' }
 . (Join-Path $PSScriptRoot 'Auralis.Upgrade.ps1')
 . (Join-Path $PSScriptRoot 'Auralis.Update.ps1')
+. (Join-Path $PSScriptRoot 'Auralis.Startup.ps1')
 . $testTrustScript
 if ($RecoveryAction -cne 'none') {
     Invoke-AuralisPendingUpdateRecovery -InstallPath $resolvedInstallPath -DataPath $dataPath -Action $RecoveryAction -HelperPath $helperPath
@@ -331,6 +349,7 @@ if ($RecoveryAction -cne 'none') {
 }
 if ((Test-Path -LiteralPath $manifestPath -PathType Leaf) -or (Test-Path -LiteralPath (Join-Path $dataPath 'update-transaction.json'))) {
     Invoke-AuralisInPlaceUpdate -InstallPath $resolvedInstallPath -PayloadRoot $resolvedPayload -DataPath $dataPath -PayloadMetadata $payloadMetadata -InputCount $InputCount -OutputCount $OutputCount -AppOnly:$AppOnly -TestSigned:$TestSigned -TrustTestCertificate:$TrustTestCertificate -NoShortcut:$NoShortcut
+    if ($RegisterElevatedStartup) { Complete-AuralisStartupRegistration $resolvedInstallPath $StartupUserSid }
     return
 }
 if ((Test-Path -LiteralPath $manifestPath) -or (Test-Path -LiteralPath $resolvedInstallPath)) { throw 'An installation or target folder already exists. Uninstall Auralis first, or choose another empty dedicated folder named Auralis.' }
@@ -348,7 +367,7 @@ $manifestCreated = $false
 $packageVersion = '0.0.0'
 if (Test-Path -LiteralPath (Join-Path $resolvedPayload 'package.json') -PathType Leaf) {
     $packageMetadata = Get-Content -LiteralPath (Join-Path $resolvedPayload 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($packageMetadata.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$') { throw 'Invalid package display version.' }
+    if ($packageMetadata.version -notmatch '^[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?(?:[+][0-9A-Za-z.-]+)?$') { throw 'Invalid package display version.' }
     $packageVersion = [string]$packageMetadata.version
 }
 $shortcutPaths = New-Object 'System.Collections.Generic.List[string]'
@@ -370,7 +389,7 @@ try {
     [void](New-Item -ItemType Directory -Path (Join-Path $resolvedInstallPath 'scripts'))
     Copy-Item -LiteralPath (Join-Path $resolvedPayload 'scripts\Uninstall-Auralis.ps1') -Destination (Join-Path $resolvedInstallPath 'scripts\Uninstall-Auralis.ps1')
     Copy-Item -LiteralPath $testTrustScript -Destination (Join-Path $resolvedInstallPath 'scripts/TestCertificate.ps1')
-    foreach ($name in @('Auralis.Upgrade.ps1', 'Auralis.Update.ps1')) { Copy-Item -LiteralPath (Join-Path $resolvedPayload ('scripts/' + $name)) -Destination (Join-Path $resolvedInstallPath ('scripts/' + $name)) }
+    foreach ($name in @('Auralis.Upgrade.ps1', 'Auralis.Update.ps1', 'Auralis.Startup.ps1')) { Copy-Item -LiteralPath (Join-Path $resolvedPayload ('scripts/' + $name)) -Destination (Join-Path $resolvedInstallPath ('scripts/' + $name)) }
     if ($includesAsio) {
         foreach ($relative in @('asio', 'licenses', 'source')) { Copy-Item -LiteralPath (Join-Path $resolvedPayload $relative) -Destination (Join-Path $resolvedInstallPath $relative) -Recurse }
         Copy-Item -LiteralPath (Join-Path $resolvedPayload 'scripts/Register-Asio.ps1') -Destination (Join-Path $resolvedInstallPath 'scripts/Register-Asio.ps1')
@@ -463,6 +482,7 @@ try {
     if ($rollbackErrors.Count -gt 0) { throw "$($originalError.Exception.Message) Rollback needs attention: $($rollbackErrors -join '; ')" }
     throw $originalError
 }
+if ($RegisterElevatedStartup) { Complete-AuralisStartupRegistration $resolvedInstallPath $StartupUserSid }
 } finally {
     if ($installationLockHeld) { $installationMutex.ReleaseMutex() }
     $installationMutex.Dispose()

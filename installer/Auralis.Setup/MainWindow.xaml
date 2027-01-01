@@ -188,7 +188,13 @@
                                 </Grid>
                                 <TextBlock Text="请使用独立文件夹。安装时需要管理员权限。" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,7,0,0"/>
                             </StackPanel>
-                            <CheckBox x:Name="ShortcutsBox" Grid.Row="4" Content="创建桌面与开始菜单快捷方式" IsChecked="True" Margin="0,14,0,0"/>
+                            <StackPanel Grid.Row="4" Margin="0,14,0,0">
+                                <CheckBox x:Name="ShortcutsBox" Content="创建桌面与开始菜单快捷方式" IsChecked="True"/>
+                                <CheckBox x:Name="ElevatedStartupBox" AutomationProperties.Name="注册管理员权限登录自启动" IsChecked="False" Margin="0,12,0,0">
+                                    <TextBlock Text="注册管理员权限自启动" TextWrapping="Wrap"/>
+                                </CheckBox>
+                                <TextBlock x:Name="ElevatedStartupHint" Text="勾选后登录时在托盘启动。更新保留已有注册和启动开关；取消勾选不会移除已有设置。" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,5,0,0"/>
+                            </StackPanel>
                         </Grid>
                     </Border>
                     <Border Grid.Column="2" Background="#1A2029" BorderBrush="#303A48" BorderThickness="1" CornerRadius="10" Padding="18">

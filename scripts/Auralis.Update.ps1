@@ -90,7 +90,7 @@ function Copy-AuralisUpdatePayload([string]$PayloadRoot, [string]$Destination, [
         }
     }
     [void](New-Item -ItemType Directory -Path (Join-Path $Destination 'scripts'))
-    foreach ($name in @('Uninstall-Auralis.ps1', 'TestCertificate.ps1', 'Auralis.Upgrade.ps1', 'Auralis.Update.ps1')) { Copy-Item -LiteralPath (Join-Path $PayloadRoot ('scripts/' + $name)) -Destination (Join-Path $Destination ('scripts/' + $name)) }
+    foreach ($name in @('Uninstall-Auralis.ps1', 'TestCertificate.ps1', 'Auralis.Upgrade.ps1', 'Auralis.Update.ps1', 'Auralis.Startup.ps1')) { Copy-Item -LiteralPath (Join-Path $PayloadRoot ('scripts/' + $name)) -Destination (Join-Path $Destination ('scripts/' + $name)) }
     if (!$AppOnly) { Copy-Item -LiteralPath (Join-Path $PayloadRoot 'driver') -Destination (Join-Path $Destination 'driver') -Recurse }
     if ($IncludesAsio) {
         foreach ($relative in @('asio', 'licenses', 'source')) { Copy-Item -LiteralPath (Join-Path $PayloadRoot $relative) -Destination (Join-Path $Destination $relative) -Recurse }
@@ -406,7 +406,7 @@ function Invoke-AuralisInPlaceUpdate {
     if ($old.Manifest.driverSigningMode -ne 'none' -and !$AppOnly -and $old.Manifest.driverSigningMode -cne $PayloadMetadata.driverSigningMode) { throw 'An in-place update must use the existing driver signing mode. Existing files and devices were preserved.' }
     if ($TestSigned -and !$TrustTestCertificate) { throw 'Explicit consent to the bundled test certificate is required before updating a test-signed driver.' }
     if ($null -ne $old.Trust -and $TestSigned -and $old.Trust.certificateSha256 -cne $PayloadMetadata.driverCertificateSha256) { throw 'This package uses a different test certificate. The existing certificate ownership and installation were preserved; use a package signed by the existing certificate.' }
-    if ($PayloadMetadata.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$') { throw 'Invalid update package version.' }
+    if ($PayloadMetadata.version -notmatch '^[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?(?:[+][0-9A-Za-z.-]+)?$') { throw 'Invalid update package version.' }
     $shortcuts = Get-AuralisUpdateShortcuts $old.Manifest $InstallPath (!$NoShortcut)
     $parent = [IO.Directory]::GetParent($InstallPath).FullName
     $transactionId = [Guid]::NewGuid().ToString('N')

@@ -9,7 +9,7 @@ $results = New-Object 'System.Collections.Generic.List[object]'
 $tokens = $null; $parseErrors = $null
 $installerAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'scripts/Install-Auralis.ps1'), [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-foreach ($name in @('Assert-NoReparsePath', 'Quote-Argument', 'Assert-UninstallRegistrationOwnership', 'Get-UninstallRegistrationValues')) {
+foreach ($name in @('Assert-NoReparsePath', 'Quote-Argument', 'Assert-UninstallRegistrationOwnership', 'Get-UninstallRegistrationValues', 'Get-AuralisCustomRunner', 'Complete-AuralisCustomInstall')) {
     $definition = $installerAst.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name }, $true)
     if ($null -eq $definition) { throw ('Missing production function ' + $name) }
     . ([ScriptBlock]::Create($definition.Extent.Text))
@@ -81,12 +81,21 @@ function Invoke-AuralisDeviceInstall([string]$FilePath, [string[]]$Arguments) {
     switch ($operation) {
         'update' {
             FailOnce 'driver-before'
+            if ($script:case -eq 'custom-hooks-update') { Add-Content -LiteralPath (Join-Path $script:target 'hook-order.txt') -Value 'driver-update' -Encoding Ascii }
             Put $journal $script:oldReceipt
             if ($script:fault -ceq 'complete-after-delete') {
                 Json $receipt ([ordered]@{ schemaVersion = 1; hardwareId = 'ROOT\AuralisCable'; installedAtUtc = '2026-12-30T08:33:30Z'; driverInfPath = (Join-Path $script:target 'driver/AuralisCable.inf'); inputCount = 4; outputCount = 4; rebootRequired = $false; transactionState = 'complete'; devices = @([ordered]@{ instanceId = 'ROOT\AURALISCABLE\INPUT01'; role = 'input'; index = 1 }, [ordered]@{ instanceId = 'ROOT\AURALISCABLE\BUS01'; role = 'bus'; index = 1 }) })
             } else { Json $receipt ([ordered]@{ generation = 'new'; inputCount = 4; outputCount = 4; rebootRequired = $false; deviceInstanceIds = @('ROOT\AURALISCABLE\INPUT01', 'ROOT\AURALISCABLE\BUS01') }) }
             $script:driverState = 'new'
+            if ($script:case -eq 'custom-hooks-update') {
+                $hookReceipt=Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json
+                $hookReceipt | Add-Member -NotePropertyName devices -NotePropertyValue @([pscustomobject]@{instanceId='ROOT\AURALISCABLE\INPUT01'},[pscustomobject]@{instanceId='ROOT\AURALISCABLE\BUS01'})
+                Json $receipt $hookReceipt
+            }
             FailOnce 'driver-after'
+        }
+        'driver-status' {
+            return [pscustomobject]@{Output=([ordered]@{allStarted=$true;rebootRequired=$false;devices=@([ordered]@{instanceId='ROOT\AURALISCABLE\INPUT01';present=$true;started=$true;problemCode=0;error=$null},[ordered]@{instanceId='ROOT\AURALISCABLE\BUS01';present=$true;started=$true;problemCode=0;error=$null})} | ConvertTo-Json -Depth 5);Diagnostics='';ExitCode=0}
         }
         'complete-update' { FailOnce 'complete-driver'; Microsoft.PowerShell.Management\Remove-Item -LiteralPath $journal -Force; FailOnce 'complete-after-delete' }
         'recover-update' {
@@ -113,7 +122,8 @@ function New-Fixture([string]$Name, [bool]$AppOnly = $false) {
     Put (Join-Path $script:target 'app/previous-only.txt') 'obsolete old file'
     Put (Join-Path $script:target 'driver/AuralisCable.inf') 'old INF exact bytes'
     Put $script:profile '{"scene":"user-owned","gainDb":-11.25,"inputCount":3,"busNumber":"B3"}'
-    foreach ($relative in @('app/Auralis.exe', 'app/Auralis.runtimeconfig.json', 'helper/Auralis.DeviceSetup.exe', 'driver/AuralisCable.inf', 'scripts/Uninstall-Auralis.ps1', 'scripts/TestCertificate.ps1', 'scripts/Auralis.Upgrade.ps1', 'scripts/Auralis.Update.ps1')) { Put (Join-Path $script:payload $relative) ('new payload ' + $relative) }
+    Put (Join-Path $script:data 'user-settings.json') '{"preserved":"custom settings","latencyMs":10}'
+    foreach ($relative in @('app/Auralis.exe', 'app/Auralis.runtimeconfig.json', 'helper/Auralis.DeviceSetup.exe', 'driver/AuralisCable.inf', 'scripts/Uninstall-Auralis.ps1', 'scripts/TestCertificate.ps1', 'scripts/Auralis.Upgrade.ps1', 'scripts/Auralis.Update.ps1', 'scripts/Auralis.Startup.ps1')) { Put (Join-Path $script:payload $relative) ('new payload ' + $relative) }
     $script:id = [Guid]::NewGuid().ToString()
     $manifest = [ordered]@{ schemaVersion = 1; installationId = $script:id; installedAtUtc = '2026-12-30T00:00:00Z'; installPath = $script:target; inputCount = 3; outputCount = 3; appOnly = $AppOnly; includesAsio = $false; driverReceiptPath = $(if ($AppOnly) { $null } else { Join-Path $script:data 'driver-receipt.json' }); driverSigningMode = $(if ($AppOnly) { 'none' } else { 'trusted' }); testCertificateTrust = $null; shortcuts = @(); version = '0.3.3'; asioRegisteredAutomatically = $false }
     Json (Join-Path $script:data 'installation.json') $manifest
@@ -139,6 +149,7 @@ function Verify-Preserved {
     Record 'uninstall registration restored' (($script:registration | ConvertTo-Json -Depth 8 -Compress) -ceq $script:oldRegistry)
     Record 'driver external state restored' ($script:driverState -ceq 'old')
     Record 'user profile untouched' ((Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash -ceq $script:oldProfile)
+    Record 'additional shared user settings preserved' ([IO.File]::ReadAllText((Join-Path $script:data 'user-settings.json')) -ceq '{"preserved":"custom settings","latencyMs":10}')
     Record 'staging backup and recovery removed' (@(Get-ChildItem -LiteralPath $script:fixture -Directory | Where-Object Name -Like 'Auralis.Update*').Count -eq 0)
 }
 
@@ -236,6 +247,18 @@ Record 'driver recovery reboot requirement retained' ([bool]$recoveredReceipt.re
 Record 'reboot requirement reflected in restored manifest and marker' (($recoveredManifest.PSObject.Properties.Name -contains 'rebootRequired') -and [bool]$recoveredManifest.rebootRequired -and ($recoveredMarker.PSObject.Properties.Name -contains 'rebootRequired') -and [bool]$recoveredMarker.rebootRequired)
 Record 'failure message includes recovery restart requirement' ($script:errorText -match '(?i)restart|reboot') $script:errorText
 Record 'profile untouched after reboot-required recovery' ((Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash -ceq $script:oldProfile)
+
+New-Fixture 'custom-hooks-update'
+Put (Join-Path $script:payload 'custom-files/fixture.txt') 'new harmless attachment'
+Put (Join-Path $script:payload 'app/custom-hooks/Custom-Hooks.ps1') ([IO.File]::ReadAllText((Join-Path $repository 'scripts/Custom-Hooks.ps1')))
+Json (Join-Path $script:payload 'app/custom-hooks/config.json') ([ordered]@{schemaVersion=1;before='echo before-install>>hook-order.txt & exit /b 1';after='echo after-install>>hook-order.txt & exit /b 1';files=@([ordered]@{name='fixture.txt'})})
+Execute-Update
+Record 'configured update completed successfully' (!$script:errorText) $script:errorText
+Record 'configured attachment installed from the new package' ((Test-Path -LiteralPath (Join-Path $script:target 'fixture.txt')) -and [IO.File]::ReadAllText((Join-Path $script:target 'fixture.txt')) -ceq 'new harmless attachment')
+$hookTrace=if (Test-Path -LiteralPath (Join-Path $script:target 'hook-order.txt')) {@(Get-Content -LiteralPath (Join-Path $script:target 'hook-order.txt') | ForEach-Object {$_.Trim()})} else {@()}
+Record 'new package hooks run once around driver update with success code one' (($hookTrace -join ',') -ceq 'before-install,driver-update,after-install') ($hookTrace -join ',')
+Record 'configured update preserves user profile and shared settings' ((Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash -ceq $script:oldProfile -and [IO.File]::ReadAllText((Join-Path $script:data 'user-settings.json')) -ceq '{"preserved":"custom settings","latencyMs":10}')
+Record 'configured update uses existing driver instances and verifies readiness' (($script:driverCalls -join ',') -ceq 'update,driver-status,complete-update')
 
 New-Fixture 'complete-after-journal-delete-throws'
 $script:fault = 'complete-after-delete'

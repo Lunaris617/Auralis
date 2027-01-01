@@ -33,6 +33,12 @@ internal static class SetupDiagnostics
         Reject("reject-unknown-arguments", () => CommandLine.Parse(["--silent-install"]));
         if (CommandLine.Parse([]).Options.TrustTestCertificate || !CommandLine.Parse(["--trust-test-certificate"]).Options.TrustTestCertificate) throw new InvalidOperationException("证书信任必须显式选择。");
         passed.Add("test-certificate-consent-default-off-and-explicit-roundtrip");
+        const string startupUser = "S-1-5-21-123-456-789-1001";
+        var optedIn = CommandLine.Parse(["--register-elevated-startup", "--startup-user-sid", startupUser]).Options;
+        if (CommandLine.Parse([]).Options.RegisterElevatedStartup || !optedIn.RegisterElevatedStartup || optedIn.StartupUserSid != startupUser) throw new InvalidOperationException("管理员自启动必须显式选择，并保留请求用户。");
+        passed.Add("administrator-startup-default-off-and-user-sid-roundtrip");
+        Reject("reject-startup-during-recovery", () => SetupEngine.ValidateOptions(new(SetupEngine.DefaultInstallPath, RecoveryAction: "restore-application", RegisterElevatedStartup: true), false));
+        Reject("reject-invalid-startup-user-sid", () => SetupEngine.ValidateOptions(new(SetupEngine.DefaultInstallPath, StartupUserSid: "invalid-user"), false));
         var longFailure = SetupEngine.LimitTransportResult(new(false, "Windows Code 52\n" + new string('错', 100000), LogPath: @"C:\ProgramData\Auralis\setup.log", DriverRecoveryPending: true));
         var serializedFailure = System.Text.Json.JsonSerializer.Serialize(new WorkerMessage("result", Result: longFailure));
         if (serializedFailure.Length >= 65536 || !longFailure.Message.StartsWith("Windows Code 52", StringComparison.Ordinal) || longFailure.LogPath != @"C:\ProgramData\Auralis\setup.log" || !longFailure.DriverRecoveryPending || longFailure.Success) throw new InvalidOperationException("长错误必须保留 Windows 原因、日志位置和恢复状态。");

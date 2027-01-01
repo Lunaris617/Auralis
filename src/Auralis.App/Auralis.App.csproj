@@ -8,7 +8,7 @@
     <AssemblyName>Auralis</AssemblyName>
     <RootNamespace>Auralis.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.4.0</Version>
+    <Version>1.0.0</Version>
     <ApplicationIcon>../../assets/branding/auralis.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

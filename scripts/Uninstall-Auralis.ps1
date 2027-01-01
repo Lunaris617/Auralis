@@ -156,12 +156,14 @@ foreach ($shortcutPath in $manifest.shortcuts) {
         Remove-Item -LiteralPath $shortcutPath -Force
     }
 }
+. (Join-Path $PSScriptRoot 'Auralis.Startup.ps1')
+Remove-AuralisInstallationStartup $installPath
 # Remove only the current user's exact console registration for this installation.
 $startupKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run', $true)
 if ($null -ne $startupKey) {
     try {
         $consoleCommand = '"' + (Join-Path $installPath 'app\Auralis.exe') + '"'
-        if ($startupKey.GetValue('Auralis') -ieq $consoleCommand) { $startupKey.DeleteValue('Auralis', $false) }
+        if (@($consoleCommand, ($consoleCommand + ' --startup')) -contains $startupKey.GetValue('Auralis')) { $startupKey.DeleteValue('Auralis', $false) }
     } finally { $startupKey.Dispose() }
 }
 # Trust is removed after all owned devices have been removed successfully.

@@ -98,7 +98,9 @@ public partial class MainWindow : Window
         InputCountBox.SelectedItem is int inputs ? inputs : 3,
         OutputCountBox.SelectedItem is int outputs ? outputs : 3,
         ShortcutsBox.IsChecked == true,
-        _pendingRecovery is null && IsTestSigningBuild && TrustCertificateBox.IsChecked == true);
+        _pendingRecovery is null && IsTestSigningBuild && TrustCertificateBox.IsChecked == true,
+        RegisterElevatedStartup: _pendingRecovery is null && ElevatedStartupBox.IsChecked == true,
+        StartupUserSid: _pendingRecovery is null && ElevatedStartupBox.IsChecked == true ? System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value : null);
 
     private void ConfigureOptions(SetupOptions options)
     {
@@ -113,6 +115,11 @@ public partial class MainWindow : Window
         InstallPathBox.Text = options.InstallPath;
         InstallPathBox.IsReadOnly = _pendingRecovery is not null || _existingInstallation is not null;
         ShortcutsBox.IsChecked = options.CreateShortcuts;
+        ElevatedStartupBox.IsEnabled = SetupEngine.CanRegisterElevatedStartup;
+        ElevatedStartupBox.IsChecked = _pendingRecovery is null && options.RegisterElevatedStartup && ElevatedStartupBox.IsEnabled;
+        ElevatedStartupHint.Text = SetupEngine.CanRegisterElevatedStartup
+            ? "勾选后登录时在托盘启动。更新保留已有注册和启动开关；取消勾选不会移除已有设置。"
+            : "当前登录账户需属于本机管理员组才能注册。可以继续安装，更新将保留已有启动设置。";
         TrustCertificateBox.IsChecked = options.TrustTestCertificate;
         _initialized = true;
     }
@@ -573,6 +580,7 @@ public partial class MainWindow : Window
     {
         var errors = new List<string>();
         var options = ReadOptions();
+        if (options.RegisterElevatedStartup != (_pendingRecovery is null && ElevatedStartupBox.IsChecked == true)) errors.Add("管理员自启动选项未匹配用户选择。");
         if (_pendingRecovery is null)
         {
             if (InputCountBox.Items.Count != 11 - (_existingInstallation?.InputCount ?? 1) || OutputCountBox.Items.Count != 11 - (_existingInstallation?.OutputCount ?? 1)) errors.Add("通道数量应覆盖允许的现有上限至 10。");

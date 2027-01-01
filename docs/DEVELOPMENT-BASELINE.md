@@ -12,7 +12,7 @@ The initial source was imported from the user's existing working copy, based on 
 - Startup checks the installed driver's receipt, waits for audio endpoint publication, refreshes the device list, and performs at most one engine reconnect.
 - Manual console launch keeps the normal window presentation.
 - Startup diagnostics record actual endpoint discovery, engine state, tray state and reconnect count.
-- Per-user administrator task registration remains a separate local tool. Standard installations retain normal Windows permission behavior.
+- Setup offers explicit per-user administrator login startup registration. Existing tasks and the user startup switch survive in-place updates. Standalone registration launchers remain available as local tools.
 
 ## Local tool compatibility
 
@@ -20,7 +20,7 @@ Every package includes the GPLv3 text, retained notices and a corresponding-sour
 
 The standalone Configure-Custom-Patch.cmd lives in the adjacent local-tools/custom-patch directory. Its PowerShell script accepts -RepositoryRoot and supports a noninteractive -Check mode. Changes to packaging, generated configuration, hook phases or startup must run the local compatibility verification as well as the affected source tests.
 
-The source repository does not contain local attachments, configured command strings, signing private keys or task-registration tools. Existing personal settings in the original workspace are preserved there.
+The source repository does not contain local attachments, configured command strings, signing private keys or standalone local task-registration launchers. The generic installer registration implementation is scripts/Auralis.Startup.ps1. Existing personal settings in the original workspace are preserved there.
 
 ## Focused verification
 

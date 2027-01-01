@@ -9,7 +9,7 @@ internal static class SetupTransportProbe
     internal static async Task<object> RunAsync()
     {
         // Spaces, Unicode and apostrophes prove ProcessStartInfo argument boundaries survive a round trip.
-        var options = new SetupOptions(Path.Combine(Path.GetPathRoot(SetupEngine.DefaultInstallPath)!, "Auralis 探针's 临时", "Auralis"), 1, 10, false, true);
+        var options = new SetupOptions(Path.Combine(Path.GetPathRoot(SetupEngine.DefaultInstallPath)!, "Auralis 探针's 临时", "Auralis"), 1, 10, false, true, RegisterElevatedStartup: true, StartupUserSid: System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value);
         var existed = Directory.Exists(options.InstallPath) || File.Exists(options.InstallPath);
         var messages = new List<SetupProgress>();
         var progress = new SynchronousProgress(messages.Add);

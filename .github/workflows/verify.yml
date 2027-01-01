@@ -19,6 +19,15 @@ jobs:
         run: dotnet run --project tests/Auralis.StartupAudioVerification -c Release
       - name: Verify startup command selection
         run: dotnet run --project tests/Auralis.ElevatedStartupVerification -c Release
+      - name: Verify installer startup registration
+        shell: powershell
+        run: ./tests/Verify-InstallerStartup.ps1
+      - name: Verify in-place update preservation
+        shell: powershell
+        run: ./tests/upgrade-shutdown/Verify-InPlaceUpdate.ps1
+      - name: Verify pending update recovery
+        shell: powershell
+        run: ./tests/upgrade-shutdown/Verify-PendingUpdateRecovery.ps1
       - name: Verify simulated install and update hooks
         shell: powershell
         run: ./tests/Verify-CustomPatch.ps1

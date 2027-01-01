@@ -1,8 +1,10 @@
 ﻿[CmdletBinding()]
-param([string]$Version = '0.4.0')
+param([string]$Version)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repository = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'Auralis.Version.ps1')
+if (!$Version) { $Version = Get-AuralisSourceVersion }
 $build = Get-Content -LiteralPath (Join-Path $repository "artifacts/Auralis-Setup-$Version-win-x64.exe.build.json") -Encoding UTF8 -Raw | ConvertFrom-Json
 $releaseRoot = Join-Path $repository "交付/Auralis-$Version"
 $directRoot = Join-Path $releaseRoot '直接运行'
