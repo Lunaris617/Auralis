@@ -25,3 +25,7 @@ The source repository does not contain local attachments, configured command str
 ## Focused verification
 
 Use the .NET 10 SDK to run tests/Auralis.StartupAudioVerification, tests/Auralis.ElevatedStartupVerification and tests/Auralis.DriverRecoveryUiVerification. Run tests/Verify-CustomPatch.ps1 for simulated install and update hook behavior. The local tool's own verification also runs a harmless synthetic package build. None of those checks installs a driver or changes certificate trust.
+
+## Stable custom command interface
+
+The project owner has placed the custom command feature into compatibility maintenance. See [the long-term compatibility contract](CUSTOM-HOOKS-CONTRACT.md) for the exact paths, hook locations and behavior to preserve. Normal GUI and unrelated feature work leaves those blocks unchanged.
