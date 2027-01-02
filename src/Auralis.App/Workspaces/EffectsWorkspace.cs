@@ -121,7 +121,7 @@ public sealed class EffectsWorkspace : UserControl
         titles.Children.Add(Text(effect.Kind == AuxiliaryEffectKind.Reverb ? "让声音有自然的空间感" : "为声音加入重复的回声", 11, null, Quiet));
         identity.Children.Add(titles); rack.Children.Add(identity);
 
-        var name = new TextBox { Text = effect.Name, Margin = new Thickness(0, 0, 0, 9), MaxLength = 80, ToolTip = "效果总线名称" };
+        var name = new TextBox { Text = effect.Name, Margin = new Thickness(0, 0, 0, 9), MaxLength = 80, ToolTip = "效果通道名称" };
         AutomationProperties.SetName(name, $"效果 {index + 1} 名称");
         name.LostKeyboardFocus += (_, _) => SaveName();
         name.KeyDown += (_, args) => { if (args.Key == Key.Enter) { SaveName(); Keyboard.ClearFocus(); args.Handled = true; } };
@@ -139,7 +139,7 @@ public sealed class EffectsWorkspace : UserControl
             ItemsSource = new[] { new KindChoice(AuxiliaryEffectKind.Reverb, "混响"), new KindChoice(AuxiliaryEffectKind.Delay, "延时 / 回声") },
             DisplayMemberPath = nameof(KindChoice.Name),
             SelectedValuePath = nameof(KindChoice.Kind), SelectedValue = effect.Kind,
-            Margin = new Thickness(0, 0, 0, 5), ToolTip = "选择此辅助总线的效果类型；两种类型的参数分别保留。"
+            Margin = new Thickness(0, 0, 0, 5), ToolTip = "选择此辅助效果通道的效果类型；两种类型的参数分别保留。"
         };
         AutomationProperties.SetName(kind, $"效果 {index + 1} 类型");
         kind.SelectionChanged += (_, _) =>
@@ -177,7 +177,7 @@ public sealed class EffectsWorkspace : UserControl
         returnGain.Width = 100; DockPanel.SetDock(returnGain, Dock.Right); returnRow.Children.Add(returnGain);
         var returnDescription = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
         returnDescription.Children.Add(Text("效果总返回", 13, FontWeights.SemiBold));
-        var returnNote = Text("先调节整体湿声，再为每个输出设置独立返回量。关闭效果会停止该总线的湿声。", 11, null, Quiet); returnNote.TextWrapping = TextWrapping.Wrap; returnDescription.Children.Add(returnNote); returnRow.Children.Add(returnDescription); advanced.Children.Add(returnRow);
+        var returnNote = Text("先调节整体湿声，再为每个输出设置独立返回量。关闭效果会停止该效果的湿声。", 11, null, Quiet); returnNote.TextWrapping = TextWrapping.Wrap; returnDescription.Children.Add(returnNote); returnRow.Children.Add(returnDescription); advanced.Children.Add(returnRow);
 
         advanced.Children.Add(SectionTitle("输入发送", "Send"));
         var sendNote = Text("推子后跟随输入音量；推子前独立于输入推子，静音和独听仍生效。", 11, null, Quiet);
@@ -185,7 +185,7 @@ public sealed class EffectsWorkspace : UserControl
         foreach (var input in configuration.Inputs)
             advanced.Children.Add(ConnectionRow(id, input.Id, input.Name, true));
         advanced.Children.Add(SectionTitle("输出返回", "Return"));
-        var outputNote = Text("选择接收湿声的总线；与主路由分别调节。", 11, null, Quiet); outputNote.TextWrapping = TextWrapping.Wrap; advanced.Children.Add(outputNote);
+        var outputNote = Text("选择接收湿声的输出通道；与主路由分别调节。", 11, null, Quiet); outputNote.TextWrapping = TextWrapping.Wrap; advanced.Children.Add(outputNote);
         foreach (var output in configuration.Outputs)
             advanced.Children.Add(ConnectionRow(id, output.Id, $"{OutputBusAddressing.GetAddress(configuration, output)} · {output.Name}", false));
         var disclosure = new Expander { Header = "高级参数与发送 / 返回", IsExpanded = false, Content = advanced, Foreground = Brush("#EDF2F8"), FontSize = 12, Margin = new Thickness(0, 12, 0, 0), Padding = new Thickness(0, 8, 0, 0) };
@@ -442,7 +442,7 @@ public sealed class EffectsWorkspace : UserControl
     }
     private static UIElement MissingRack(string id)
     {
-        var text = Text($"配置缺少 {id} 辅助总线，请重新载入有效配置。", 13, null, Warning); text.TextWrapping = TextWrapping.Wrap; return text;
+        var text = Text($"配置缺少 {id} 辅助效果通道，请重新载入有效配置。", 13, null, Warning); text.TextWrapping = TextWrapping.Wrap; return text;
     }
     private static Style CreateSimpleSliderStyle() => (Style)XamlReader.Parse("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="{x:Type Slider}">

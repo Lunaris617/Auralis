@@ -167,8 +167,8 @@
                                     <ComboBox x:Name="InputCountBox" AutomationProperties.Name="输入通道数量" SelectionChanged="Count_Changed"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="输出总线" Foreground="{StaticResource Bus}" FontWeight="SemiBold" Margin="0,0,0,7"/>
-                                    <ComboBox x:Name="OutputCountBox" AutomationProperties.Name="输出总线数量" SelectionChanged="Count_Changed"/>
+                                    <TextBlock Text="输出通道" Foreground="{StaticResource Bus}" FontWeight="SemiBold" Margin="0,0,0,7"/>
+                                    <ComboBox x:Name="OutputCountBox" AutomationProperties.Name="输出通道数量" SelectionChanged="Count_Changed"/>
                                 </StackPanel>
                             </Grid>
                             <Border Grid.Row="2" Background="#141922" CornerRadius="7" Padding="12,10" Margin="0,12,0,16">

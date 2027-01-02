@@ -25,7 +25,7 @@ public sealed class MixerConfiguration
         for (int i = 1; i <= inputCount; i++)
             config.Inputs.Add(new InputChannel { Id = $"in-{i}", Name = VirtualDeviceNaming.GetInputName(i), ExpectedDeviceName = VirtualDeviceNaming.GetInputName(i) });
         for (int i = 1; i <= outputCount; i++)
-            config.Outputs.Add(new OutputBus { Id = $"out-{i}", BusAddress = $"A{i}", Name = $"输出总线 {i}", DeviceId = i == 1 ? "default" : null });
+            config.Outputs.Add(new OutputBus { Id = $"out-{i}", BusAddress = $"A{i}", Name = VirtualDeviceNaming.GetBusName(i), DeviceId = i == 1 ? "default" : null });
         foreach (var input in config.Inputs)
             foreach (var output in config.Outputs)
                 config.Routes.Add(new AudioRoute { InputId = input.Id, OutputId = output.Id, Enabled = output.Id == "out-1" });
@@ -142,5 +142,8 @@ public sealed class AudioRoute
 
 public sealed record AudioDeviceInfo(string Id, string Name, bool IsCapture, bool IsVirtual, int MixSampleRate, int Channels, bool IsDefault);
 public sealed record MeterReading(string Id, float PeakLeft, float PeakRight, float Rms, long Underruns = 0, long Overruns = 0,
-    float CompressorReductionDb = 0, float GateReductionDb = 0, float DeEsserReductionDb = 0, float LimiterReductionDb = 0, IReadOnlyList<float>? ChannelPeaks = null);
+    float CompressorReductionDb = 0, float GateReductionDb = 0, float DeEsserReductionDb = 0, float LimiterReductionDb = 0, IReadOnlyList<float>? ChannelPeaks = null)
+{
+    public IReadOnlyList<float>? SendPeaks { get; init; }
+}
 public sealed record EngineStatus(bool IsRunning, string Message, IReadOnlyList<MeterReading> Inputs, IReadOnlyList<MeterReading> Outputs, long Xruns, double LatencyMs, IReadOnlyList<DeviceStreamStatus>? Devices = null);

@@ -4,7 +4,7 @@ const lines = [
  '; Auralis virtual stereo cable. Microsoft SysVAD derived, MIT.',
  '[Version]', 'Signature="$Windows NT$"', 'Class=MEDIA',
  'ClassGUID={4d36e96c-e325-11ce-bfc1-08002be10318}',
- 'Provider=%Provider%', 'DriverVer=12/30/2026,0.3.4.0',
+ 'Provider=%Provider%', 'DriverVer=12/31/2026,0.3.5.0',
  'CatalogFile=AuralisCable.cat', 'PnpLockDown=1', '',
  '[Manufacturer]', '%Provider%=Auralis,NTamd64.10.0...19041', '',
  '[Auralis.NTamd64.10.0...19041]'
@@ -76,9 +76,9 @@ lines.push('[Strings]', 'Provider="Auralis Audio"', 'Disk="Auralis virtual audio
  'EventDriven="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"');
 for (const role of ['Input','Bus']) for(let n=1;n<=10;n++) {
  const num=String(n).padStart(2,'0');
- lines.push(role+num+'.Desc="虚拟'+(role==='Input'?'输入':'总线')+' '+n+'"');
+ lines.push(role+num+'.Desc="Auralis '+(role==='Input'?'Input':'Output')+' '+n+'"');
 }
 fs.mkdirSync(path.join(__dirname,'package'),{recursive:true});
 // INF files containing non-ASCII characters must use UTF-16LE with a BOM.
 fs.writeFileSync(path.join(__dirname,'package/AuralisCable.inf'), '\uFEFF'+lines.join('\r\n')+'\r\n', 'utf16le');
-console.log('Generated 20 Chinese-named Auralis driver models (UTF-16LE).');
+console.log('Generated 20 English-named Auralis driver models (UTF-16LE).');

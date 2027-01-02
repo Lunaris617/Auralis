@@ -46,7 +46,7 @@ public sealed partial class MainWindow
         root.Children.Add(Studio.PageHeader("音效", "选择通道后单独开启音效。调节参数不会自动开启。", disable));
         var selection = new Grid { Margin = new Thickness(0, 0, 0, 12) };
         selection.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(118) }); selection.ColumnDefinitions.Add(new ColumnDefinition());
-        _effectsBankChoice = new ComboBox { ItemsSource = new[] { "输入通道", "输出总线" }, MinHeight = 32, Margin = new Thickness(0, 0, 8, 0), SelectedIndex = _effectsOutputBank ? 1 : 0 };
+        _effectsBankChoice = new ComboBox { ItemsSource = new[] { "输入通道", "输出通道" }, MinHeight = 32, Margin = new Thickness(0, 0, 8, 0), SelectedIndex = _effectsOutputBank ? 1 : 0 };
         AutomationProperties.SetName(_effectsBankChoice, "音效通道类别"); selection.Children.Add(_effectsBankChoice);
         _effectsChannelChoice = new ComboBox { MinHeight = 32 }; AutomationProperties.SetName(_effectsChannelChoice, "音效目标通道"); Grid.SetColumn(_effectsChannelChoice, 1); selection.Children.Add(_effectsChannelChoice);
         _effectsBankChoice.SelectionChanged += (_, _) =>

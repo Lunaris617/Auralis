@@ -34,10 +34,10 @@ public static class OutputBusRouting
                 if (device is null)
                     throw new InvalidOperationException($"找不到输出“{output.Name}”（{address}）对应的播放设备，请重新选择设备。");
                 if (!IsHardwarePlaybackDevice(device))
-                    throw new InvalidOperationException($"{address} 是硬件输出，不能连接虚拟设备“{device.Name}”。请选择物理播放设备，或将目标设为对应 B 总线。");
+                    throw new InvalidOperationException($"{address} 是硬件输出，不能连接虚拟设备“{device.Name}”。请选择物理播放设备，或将目标设为对应 B 输出通道。");
             }
             if (!used.Add(device.Id))
-                throw new InvalidOperationException($"输出设备“{device.Name}”被多条输出总线选中。每个输出设备只能由一条总线打开。");
+                throw new InvalidOperationException($"输出设备“{device.Name}”被多条输出通道选中。每个输出设备只能由一条输出通道打开。");
             result.Add(output.Id, device.Id);
         }
         return result;
@@ -104,7 +104,7 @@ public static class OutputBusRouting
     {
         string address = OutputBusAddressing.GetAddress(configuration, output);
         if (!OutputBusAddressing.IsVirtual(configuration, output))
-            throw new InvalidOperationException($"{address} 不是 B 虚拟总线。");
+            throw new InvalidOperationException($"{address} 不是 B 虚拟输出。");
         int number = OutputBusAddressing.GetNumber(configuration, output);
         if (output.DeviceId is "default" or "external")
             throw new InvalidOperationException($"{address} 当前使用{(output.DeviceId == "default" ? "系统默认播放设备" : "外部软件链路")}，未绑定 Windows 虚拟录音端点。");
@@ -119,7 +119,7 @@ public static class OutputBusRouting
         var matches = devices.Where(candidate => candidate.IsCapture && IsBusEndpoint(candidate, number)).ToArray();
         if (matches.Length > 1)
             throw new InvalidOperationException($"{address} 匹配多个{VirtualDeviceNaming.GetBusName(number)}录音端点，请选择明确设备。");
-        return matches.SingleOrDefault() ?? throw new InvalidOperationException($"{address} 对应的{VirtualDeviceNaming.GetBusName(number)}录音端点不可用。请安装相应数量的虚拟总线，或在 Windows 中启用该录音设备后重试。");
+        return matches.SingleOrDefault() ?? throw new InvalidOperationException($"{address} 对应的{VirtualDeviceNaming.GetBusName(number)}录音端点不可用。请安装相应数量的虚拟输出，或在 Windows 中启用该录音设备后重试。");
     }
 
     private static bool IsBusEndpoint(AudioDeviceInfo device, int number) =>

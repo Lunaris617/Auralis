@@ -83,7 +83,7 @@ internal static class ProfileStore
                 }
             }
             var configuration = ImportCore(profilePath, counts.Inputs, counts.Outputs, out bool expanded);
-            if (expanded) warning = $"已按安装设置补齐为 {counts.Inputs} 路输入、{counts.Outputs} 路输出，原有通道设置已保留。新增通道的发送默认关闭，请按需选择目标总线。";
+            if (expanded) warning = $"已按安装设置补齐为 {counts.Inputs} 路输入、{counts.Outputs} 路输出，原有通道设置已保留。新增通道的发送默认关闭，请按需选择目标输出。";
             return configuration;
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException)

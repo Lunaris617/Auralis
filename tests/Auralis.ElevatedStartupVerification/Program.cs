@@ -16,7 +16,9 @@ void Check(bool condition, string description)
 string direct = Field("DirectCommand"), scheduled = Field("ScheduledCommand"), task = Field("TaskName");
 Check(task == "Auralis-ConsoleStartup-" + WindowsIdentity.GetCurrent().User!.Value, "The task is specific to the current Windows user");
 Check(direct == $"\"{Path.Combine(AppContext.BaseDirectory, "Auralis.exe")}\" --startup", "Direct startup uses the current installed console");
-Check(scheduled == $"\"{Path.Combine(Environment.SystemDirectory, "schtasks.exe")}\" /Run /TN \"{task}\"", "Scheduled startup requests only the fixed task");
+Check(scheduled == Field("LegacyDirectCommand") + " --startup-task", "Scheduled login uses the windowless console launcher");
+Check(Field("LegacyScheduledCommand") == $"\"{Path.Combine(Environment.SystemDirectory, "schtasks.exe")}\" /Run /TN \"{task}\"", "Scheduled startup requests only the fixed task");
+Check((bool)Call("Matches", Field("LegacyScheduledCommand"))!, "The old Task Scheduler command is still recognized");
 Check((string)Call("SelectCommand", null)! == direct, "Unconfigured startup retains direct launching");
 Check((string)Call("SelectCommand", task)! == scheduled, "Registered startup uses Task Scheduler");
 Check((string)Call("SelectCommand", task.ToUpperInvariant())! == scheduled, "The saved task name is compared without case sensitivity");

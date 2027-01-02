@@ -65,7 +65,7 @@ public static class InstalledChannelTopology
             addresses.Add(address);
             result.Outputs.Add(new OutputBus
             {
-                Id = AllocateId(outputIds, $"out-{number}"), BusAddress = address, Name = $"输出总线 {number}",
+                Id = AllocateId(outputIds, $"out-{number}"), BusAddress = address, Name = VirtualDeviceNaming.GetBusName(number),
                 // New buses have no physical binding or auxiliary return.
                 DeviceId = null, EffectReturns = new(StringComparer.Ordinal)
             });

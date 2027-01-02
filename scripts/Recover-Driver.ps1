@@ -1,4 +1,5 @@
 # Run only from the installed custom-hooks directory, after Windows elevation.
+param([string]$ChannelNames)
 $ErrorActionPreference = 'Stop'
 try {
     $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -7,7 +8,11 @@ try {
     $receipt = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Auralis/driver-receipt.json'
     if (!(Test-Path -LiteralPath $runner -PathType Leaf) -or !(Test-Path -LiteralPath $helper -PathType Leaf) -or !(Test-Path -LiteralPath $receipt -PathType Leaf)) { throw 'Driver recovery files are incomplete.' }
     & $runner -InstallPath $root -Phase before-install
-    & $helper restart-driver --receipt $receipt | Out-Null
+    if ($ChannelNames) {
+        & $helper rename-channels --receipt $receipt --names $ChannelNames | Out-Null
+    } else {
+        & $helper restart-driver --receipt $receipt | Out-Null
+    }
     if ($LASTEXITCODE -ne 0) { throw "Driver restart failed with exit code $LASTEXITCODE." }
     $ready = $false
     for ($attempt = 0; $attempt -lt 20; $attempt++) {

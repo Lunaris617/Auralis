@@ -44,26 +44,28 @@ internal static class Program
             config.Inputs[0].DeviceId = "input-1"; config.Inputs[0].Exclusive = true;
             config.Inputs[2].DeviceId = "input-2";
             Call(window, "NormalizeLegacyInputEndpoints", config);
-            Check(config.Inputs[0].DeviceId is null && config.Inputs[0].ExpectedDeviceName == "虚拟输入 1" && !config.Inputs[0].Exclusive, "Existing own virtual endpoint becomes a stable automatic alias without remaining in the picker");
-            Check(config.Inputs[2].DeviceId is null && config.Inputs[2].ExpectedDeviceName == "虚拟输入 2", "Legacy cross-input binding retains its actual virtual source number");
+            Check(config.Inputs[0].DeviceId is null && config.Inputs[0].ExpectedDeviceName == "Auralis Input 1" && !config.Inputs[0].Exclusive, "Existing own virtual endpoint becomes a stable automatic alias without remaining in the picker");
+            Check(config.Inputs[2].DeviceId is null && config.Inputs[2].ExpectedDeviceName == "Auralis Input 2", "Legacy cross-input binding retains its actual virtual source number");
             Call(window, "RebuildMixer"); window.VerifyStartup();
             var picker = Find(window, "in-1 输入设备");
             var ids = picker.Items.Cast<object>().Select(Id).ToArray();
-            Check(ids.SequenceEqual(new string?[] { null, "external", "microphone" }), "Input picker offers automatic, player/network, and physical capture only; own Input/Bus endpoints and playback devices are absent");
-            Check(Id(picker.SelectedItem) is null && picker.SelectedItem.ToString() == "自动 / 虚拟输入 1", "Previously selected own virtual input displays as the numbered automatic source");
+            Check(ids.SequenceEqual(new string?[] { null, "external", "microphone" }), "Input picker offers automatic, player, and physical capture only; own Input/Bus endpoints and playback devices are absent");
+            Check(Id(picker.SelectedItem) is null && picker.SelectedItem.ToString() == "自动 / Auralis Input 1", "Previously selected own virtual input displays as the numbered automatic source");
             Check(((AudioDeviceInfo)Call(window, "ResolveVirtualFormatEndpoint", "in-1", true)!).Id == "input-1", "Automatic source still resolves its native virtual endpoint for format controls");
             Choose(picker, "microphone");
             Check(config.Inputs[0].DeviceId == "microphone" && config.Inputs[0].ExpectedDeviceName == "Fixture microphone", "Choosing a physical input replaces stale virtual ExpectedDeviceName with the physical name");
             Check(Call(window, "ResolveVirtualFormatEndpoint", "in-1", true) is null, "Physical input selection cannot expose a virtual endpoint format editor");
             Choose(picker, "external");
-            Check(config.Inputs[0].DeviceId == "external" && config.Inputs[0].ExpectedDeviceName is null, "Player/network input clears the old device alias");
+            Check(config.Inputs[0].DeviceId == "external" && config.Inputs[0].ExpectedDeviceName is null, "Player input clears the old device alias");
             Choose(picker, null);
-            Check(config.Inputs[0].DeviceId is null && config.Inputs[0].ExpectedDeviceName == "虚拟输入 1", "Returning to automatic restores this strip's own numbered virtual source");
+            Check(config.Inputs[0].DeviceId is null && config.Inputs[0].ExpectedDeviceName == "Auralis Input 1", "Returning to automatic restores this strip's own numbered virtual source");
+            Call(window, "SelectChannel", "in-3");
             var cross = Find(window, "in-3 输入设备");
-            Check(cross.SelectedItem.ToString() == "自动 / 虚拟输入 2", "Preserved legacy cross-input alias is accurately displayed");
+            Check(cross.SelectedItem.ToString() == "自动 / Auralis Input 2", "Preserved legacy cross-input alias is accurately displayed");
             Choose(cross, "microphone"); Choose(cross, null);
-            Check(config.Inputs[2].ExpectedDeviceName == "虚拟输入 3" && cross.SelectedItem.ToString() == "自动 / 虚拟输入 3", "Selecting automatic again restores this strip's number in both configuration and visible label");
-            Check(config.Inputs[1].DeviceId is null && config.Inputs[1].ExpectedDeviceName == "虚拟输入 2", "Source changes leave other input strips unchanged");
+            Check(config.Inputs[2].ExpectedDeviceName == "Auralis Input 3" && cross.SelectedItem.ToString() == "自动 / Auralis Input 3", "Selecting automatic again restores this strip's number in both configuration and visible label");
+            Check(config.Inputs[1].DeviceId is null && config.Inputs[1].ExpectedDeviceName == "Auralis Input 2", "Source changes leave other input strips unchanged");
+            Call(window, "SelectChannel", "in-1");
             var replacement = config.Clone(); replacement.Inputs[0].DeviceId = "microphone"; replacement.Inputs[0].ExpectedDeviceName = "Fixture microphone";
             Call(window, "ApplyExternalConfiguration", replacement);
             picker = Find(window, "in-1 输入设备");
@@ -71,11 +73,11 @@ internal static class Program
             replacement = replacement.Clone(); replacement.Inputs[0].DeviceId = "external"; replacement.Inputs[0].ExpectedDeviceName = null;
             Call(window, "ApplyExternalConfiguration", replacement);
             picker = Find(window, "in-1 输入设备");
-            Check(Id(picker.SelectedItem) == "external", "Imported or remote player/network source changes refresh the picker");
+            Check(Id(picker.SelectedItem) == "external", "Imported or remote player source changes refresh the picker");
             replacement = replacement.Clone(); replacement.Inputs[0].DeviceId = null; replacement.Inputs[0].ExpectedDeviceName = "虚拟输入 2";
             Call(window, "ApplyExternalConfiguration", replacement);
             config = (MixerConfiguration)Field(window, "_configuration")!; picker = Find(window, "in-1 输入设备");
-            Check(Id(picker.SelectedItem) is null && picker.SelectedItem.ToString() == "自动 / 虚拟输入 2", "Imported automatic aliases refresh both selection and the actual virtual input number");
+            Check(Id(picker.SelectedItem) is null && picker.SelectedItem.ToString() == "自动 / Auralis Input 2", "Imported automatic aliases refresh both selection and the actual virtual input number");
             config.Inputs[0].DeviceId = "{0.0.1.00000000}.{a5831e09-4153-490a-bde4-038e1543f9e3}"; config.Inputs[0].ExpectedDeviceName = "虚拟输入 1";
             Check(Call(window, "ResolveVirtualFormatEndpoint", "in-1", true) is null, "A missing physical endpoint with a stale virtual alias cannot edit the virtual endpoint's format");
             config.Inputs[0].DeviceId = null;
@@ -98,6 +100,10 @@ internal static class Program
     private static object? Call(object target, string method, params object?[] args) => typeof(MainWindow).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(target, args);
     private static string? Id(object option) => (string?)option.GetType().GetProperty("Id")!.GetValue(option);
     private static void Choose(ComboBox combo, string? id) => combo.SelectedItem = combo.Items.Cast<object>().Single(option => Id(option) == id);
-    private static ComboBox Find(MainWindow window, string name) => Descendants<ComboBox>((DependencyObject)window.Content).Single(combo => AutomationProperties.GetName(combo) == name);
+    private static ComboBox Find(MainWindow window, string name)
+    {
+        Call(window, "ArrangeSmokeSurface");
+        return Descendants<ComboBox>((DependencyObject)window.Content).Single(combo => AutomationProperties.GetName(combo) == name);
+    }
     private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++) { var child = VisualTreeHelper.GetChild(parent, i); if (child is T match) yield return match; foreach (var item in Descendants<T>(child)) yield return item; } }
 }

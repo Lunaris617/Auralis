@@ -14,6 +14,8 @@ internal static class Program
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
     };
 
+    private const string CommandHelp = Usage + " | rename-channels --receipt <absolute path> --names <base64>";
+
     private static int Main(string[] args)
     {
         try
@@ -22,9 +24,9 @@ internal static class Program
             // localized native error messages emitted through Console.Error.
             Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
             Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)) { AutoFlush = true });
-            if (args.Length == 0) throw new ArgumentException(Usage);
+            if (args.Length == 0) throw new ArgumentException(CommandHelp);
             var options = ParseOptions(args.Skip(1).ToArray());
-            using var operationLock = args[0] is "install" or "remove" or "update" or "recover-update" or "complete-update" or "restart-driver"
+            using var operationLock = args[0] is "install" or "remove" or "update" or "recover-update" or "complete-update" or "restart-driver" or "rename-channels"
                 ? AcquireOperationLock() : null;
             switch (args[0])
             {
@@ -83,6 +85,15 @@ internal static class Program
                     RequireAdministrator();
                     CompleteUpdate(RequiredPath(options, "--receipt"));
                     return 0;
+                case "rename-channels":
+                    RequireOnly(options, "--receipt", "--names");
+                    RequireAdministrator();
+                    var receiptPath = RequiredPath(options, "--receipt");
+                    RefusePendingUpdate(receiptPath);
+                    using (var manager = new DeviceManager())
+                        ChannelRename.Apply(ReadReceipt(receiptPath), Auralis.Core.ChannelEdit.Decode(options["--names"]),
+                            new NativeDriverLifecycleBackend(manager), Auralis.Core.WindowsChannelLabels.Read, Auralis.Core.WindowsChannelLabels.Write);
+                    return 0;
                 case "driver-status":
                     RequireOnly(options, "--receipt");
                     return DriverStatus(RequiredPath(options, "--receipt"), restart: false);
@@ -91,7 +102,7 @@ internal static class Program
                     RequireAdministrator();
                     return DriverStatus(RequiredPath(options, "--receipt"), restart: true);
                 default:
-                    throw new ArgumentException(Usage);
+                    throw new ArgumentException(CommandHelp);
             }
         }
         catch (Exception error)
@@ -319,14 +330,13 @@ internal static class Program
 
     private static bool MatchesReceiptEntry(DeviceEntry actual, DeviceEntry expected)
     {
-        // Display names changed to Chinese, but the immutable removal boundary
-        // remains every exact identity, role and index in the original plan.
-        // Permit only the exact names written by the previous released helper;
-        // arbitrary or approximately matching names still reject the receipt.
+        // All shipped names must still match the exact role, index and device identity.
+        string previousName = expected.Role == "input" ? $"虚拟输入 {expected.Index}" : $"虚拟总线 {expected.Index}";
         string legacyName = expected.Role == "input"
             ? $"Auralis Input {expected.Index:00}"
             : $"Auralis Bus {expected.Index:00}";
-        return actual == expected || actual == (expected with { FriendlyName = legacyName });
+        return actual == expected || actual == (expected with { FriendlyName = previousName }) ||
+            actual == (expected with { FriendlyName = legacyName });
     }
 
     internal static DeviceReceipt CreatePlan(int inputCount, int outputCount)
@@ -335,9 +345,9 @@ internal static class Program
             throw new ArgumentOutOfRangeException(nameof(inputCount), "Input and output counts must each be 1–10.");
         var result = new DeviceReceipt { InputCount = inputCount, OutputCount = outputCount };
         for (int i = 1; i <= inputCount; i++)
-            result.Devices.Add(new DeviceEntry($"ROOT\\AuralisCable\\Input{i:00}", $"虚拟输入 {i}", "input", i, $"ROOT\\AuralisCable_Input{i:00}"));
+            result.Devices.Add(new DeviceEntry($"ROOT\\AuralisCable\\Input{i:00}", Auralis.Core.VirtualDeviceNaming.GetInputName(i), "input", i, $"ROOT\\AuralisCable_Input{i:00}"));
         for (int i = 1; i <= outputCount; i++)
-            result.Devices.Add(new DeviceEntry($"ROOT\\AuralisCable\\Bus{i:00}", $"虚拟总线 {i}", "bus", i, $"ROOT\\AuralisCable_Bus{i:00}"));
+            result.Devices.Add(new DeviceEntry($"ROOT\\AuralisCable\\Bus{i:00}", Auralis.Core.VirtualDeviceNaming.GetBusName(i), "bus", i, $"ROOT\\AuralisCable_Bus{i:00}"));
         return result;
     }
 

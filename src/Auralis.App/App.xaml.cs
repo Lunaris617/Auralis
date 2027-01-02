@@ -9,9 +9,18 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Studio.EnableMotion();
         try
         {
-            var window = new MainWindow();
+            if (e.Args is ["--startup-task"])
+            {
+                ConsoleStartup.RunRegisteredTask();
+                Shutdown(0);
+                return;
+            }
+            var login = e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase) &&
+                        !e.Args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase);
+            var window = new MainWindow(login);
             MainWindow = window;
             if (e.Args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase))
             {
@@ -37,15 +46,16 @@ public partial class App : Application
                 Shutdown(0);
                 return;
             }
-            window.ConfigureLoginStartup(e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase));
-            window.Show();
+            window.ConfigureLoginStartup(login);
+            if (login) await window.StartInTrayAsync();
+            else window.Show();
         }
         catch (Exception ex)
         {
             var logFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Auralis");
             Directory.CreateDirectory(logFolder);
             File.WriteAllText(Path.Combine(logFolder, "startup-error.txt"), ex.ToString());
-            if (!e.Args.Contains("--smoke-test")) MessageBox.Show(ex.Message, "Auralis 无法启动", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (e.Args is not ["--startup-task"] && !e.Args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase) && !e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase)) MessageBox.Show(ex.Message, "Auralis 无法启动", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
     }

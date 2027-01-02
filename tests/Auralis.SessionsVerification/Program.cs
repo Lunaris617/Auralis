@@ -49,6 +49,15 @@ Test("Three real MTA snapshots expose valid Windows endpoint and session metadat
         Console.WriteLine($"  snapshot {round + 1}: {snapshot.Endpoints.Count} render endpoints, {snapshot.Sessions.Count} non-expired sessions, {snapshot.Endpoints.Count(x => x.Error is not null)} explicit endpoint errors");
     }
 });
+Test("Topology reads only the selected render endpoints", () =>
+{
+    var ids = sessions.ReadSnapshot().Endpoints.Where(e => e.Error is null).Take(1)
+        .Select(e => e.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    var selected = sessions.ReadSnapshot(ids);
+    Check(selected.Endpoints.All(e => ids.Contains(e.Id)) && selected.Sessions.All(s => ids.Contains(s.EndpointId)),
+        "The filtered snapshot leaked a different endpoint");
+    Check(sessions.ReadSnapshot(new HashSet<string>()).Endpoints.Count == 0, "Empty selection must stay empty");
+});
 Test("Convenience enumeration returns value snapshots", () =>
 {
     var snapshot = Task.Run(sessions.EnumerateSessions).GetAwaiter().GetResult();

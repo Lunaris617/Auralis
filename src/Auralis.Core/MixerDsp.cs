@@ -30,7 +30,10 @@ public sealed class MixerSession
 }
 internal sealed class MixerPlan
 {
-    private sealed record Input(string Id, float[] Source, float[] Processed, float[] PreFader, MultichannelChannelProcessor Processor, ChannelProcessing Settings, float Gain, float LeftGain, float RightGain, bool Audible);
+    private sealed record Input(string Id, float[] Source, float[] Processed, float[] PreFader, MultichannelChannelProcessor Processor, ChannelProcessing Settings, float Gain, float LeftGain, float RightGain, bool Audible)
+    {
+        public readonly float[] Peaks = new float[8];
+    }
     private readonly record struct MatrixTerm(int Destination, int Source, float Coefficient);
     private sealed record Route(Input Input, float Gain, int[]? Map, MatrixTerm[]? Matrix);
     private sealed record EffectInput(Input Input, float Gain, bool PreFader);
@@ -189,6 +192,28 @@ internal sealed class MixerPlan
             else if (bus.Limiter) for (int s = 0; s < samples; s++) bus.Samples[s] = Math.Clamp(bus.Samples[s], -0.98f, 0.98f);
         }
     }
+    // Called by the audio owner only while the topology is visible. One pass per
+    // source, independent of fan-out. No allocations in the audio block loop.
+    internal void CollectSendPeaks(int frames)
+    {
+        foreach (var input in _inputs)
+            for (int i = 0; i < frames * _channels; i += _channels)
+                for (int c = 0; c < _channels; c++)
+                    input.Peaks[c] = MathF.Max(input.Peaks[c], MathF.Abs(input.Processed[i + c]));
+    }
+
+    internal float[]? TakeSendPeaks(string id, bool visible)
+    {
+        foreach (var input in _inputs)
+        {
+            if (input.Id != id) continue;
+            var peaks = visible ? input.Peaks[.._channels] : null;
+            Array.Clear(input.Peaks);
+            return peaks;
+        }
+        return null;
+    }
+
     public (float Compressor, float Gate, float DeEsser) GetReduction(string id)
     {
         foreach (var input in _inputs) if (input.Id == id) return input.Processor.Reduction;

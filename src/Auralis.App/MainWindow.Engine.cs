@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private CoalescingAsyncQueue<PendingAudioConfiguration> ConfigurationApplies => _configurationApplies ??= new(
         ApplyQueuedConfigurationAsync, error => ShowNotice("应用音频设置失败：" + error.Message, true), TimeSpan.FromMilliseconds(120));
 
-    /// <summary>Invoked after the normal window is loaded; smoke/diagnostic windows never open audio clients.</summary>
+    /// <summary>Invoked once per session, including hidden login; smoke/diagnostic windows never open audio clients.</summary>
     private async Task StartEngineOnLaunchAsync()
     {
         await StartEngineWithDriverRecoveryAsync(restart: false);
@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         // Faders, processors and sends retain their audio-block-boundary update path.
         // Device reconnections are reserved for topology changes, never each fader event.
         if (!_busy && _configurationApplies?.IsRunning != true && _engine.GetStatus().IsRunning &&
-            !_engine.RequiresDeviceReopen(next) && _network.IsConfigurationCurrent(next.Network, next.SampleRate, next.ChannelsPerStrip))
+            !_engine.RequiresDeviceReopen(next))
         {
             try { _engine.UpdateConfiguration(next); _lastAppliedConfiguration = next; }
             catch (Exception error) { ShowNotice("应用调节失败：" + error.Message, true); }
@@ -62,7 +62,6 @@ public sealed partial class MainWindow
                 _busy = true; UpdateActions();
                 try
                 {
-                    await _network.ApplyConfigurationAsync(next.Network, next.SampleRate, next.ChannelsPerStrip);
                     _engine.UpdateConfiguration(next); _lastAppliedConfiguration = next.Clone();
                 }
                 catch (Exception error) { await RestoreAfterConfigurationFailureAsync(error, _lastAppliedConfiguration, pending.Generation); }

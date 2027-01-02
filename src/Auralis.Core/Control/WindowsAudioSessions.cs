@@ -27,7 +27,9 @@ public sealed class WindowsAudioSessions
 
     /// <summary>Includes active and inactive sessions; expired sessions are omitted so that
     /// a paused application can still be adjusted. Per-endpoint failures remain visible.</summary>
-    public WindowsAudioSessionSnapshot ReadSnapshot()
+    public WindowsAudioSessionSnapshot ReadSnapshot() => ReadSnapshot(null);
+
+    public WindowsAudioSessionSnapshot ReadSnapshot(IReadOnlySet<string>? endpointIds)
     {
         EnsureWindows();
         bool ownsCom = WasapiNative.InitializeCom();
@@ -47,6 +49,7 @@ public sealed class WindowsAudioSessions
                 {
                     WasapiNative.Check(collection.Item(i, out device), "读取应用播放端点");
                     WasapiNative.Check(device.GetId(out id), "读取应用播放端点 ID");
+                    if (endpointIds != null && !endpointIds.Contains(id)) continue;
                     name = WasapiNative.GetName(device);
                     endpoints.Add(ReadEndpoint(device, id, name));
                 }

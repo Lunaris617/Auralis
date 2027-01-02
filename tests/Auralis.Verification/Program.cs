@@ -31,7 +31,7 @@ Test("Default installation is three stereo inputs and three buses", () =>
     var config = MixerConfiguration.CreateDefault(); config.Validate();
     Check(config.Inputs.Count == 3 && config.Outputs.Count == 3 && config.Routes.Count == 9, "Default topology differs");
     Check(config.Routes.Count(x => x.Enabled) == 3, "Initial routes differ");
-    Check(config.Inputs[0].ExpectedDeviceName == "虚拟输入 1", "Driver name contract differs");
+    Check(config.Inputs[0].ExpectedDeviceName == "Auralis Input 1", "Driver name contract differs");
 });
 Test("Every supported installation count has a valid full matrix", () =>
 {

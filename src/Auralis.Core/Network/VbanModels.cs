@@ -45,7 +45,7 @@ public sealed class VbanConfiguration
             if (stream.DestinationPort is < 1 or > 65535 || stream.Bits is not (16 or 24 or 32) || stream.Float32 && stream.Bits != 32)
                 throw new InvalidDataException("VBAN 发送端口必须为 1–65535，格式必须为 PCM16/24/32 或 Float32。");
             if (string.IsNullOrWhiteSpace(stream.SourceBusId) || outputs is not null && !outputs.Contains(stream.SourceBusId))
-                throw new InvalidDataException("VBAN 发送流必须来自现有输出总线。");
+                throw new InvalidDataException("VBAN 发送流必须来自现有输出通道。");
             if (stream.Enabled && !destinations.Add($"{destination}:{stream.DestinationPort}/{stream.StreamName}"))
                 throw new InvalidDataException("同一目标的 VBAN 流名称不可重复。");
             if (stream.Enabled && stream.DestinationPort == Port)

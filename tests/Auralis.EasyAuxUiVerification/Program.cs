@@ -116,9 +116,9 @@ internal static class Program
             advanced.IsExpanded = false; Arrange(page, 1000, 800);
             Check(Math.Abs(Find<Slider>(page, "fx-1 空间大小").Value - 81) < .00001, "Collapsing advanced controls refreshes the matching simple slider");
             Find<Expander>(page, "fx-1 高级参数与路由").IsExpanded = true; Arrange(page, 1000, 800);
-            var send = Find<ToggleButton>(page, "虚拟输入 1 fx-1 启用发送"); Click(send, true);
+            var send = Find<ToggleButton>(page, "Auralis Input 1 fx-1 启用发送"); Click(send, true);
             Check(config.Inputs[0].EffectSends.ContainsKey("fx-1") && !config.Effects[0].Enabled, "The original input-send connection can be enabled without switching on the effect");
-            var position = Find<ComboBox>(page, "虚拟输入 1 fx-1 发送位置"); position.SelectedIndex = 1;
+            var position = Find<ComboBox>(page, "Auralis Input 1 fx-1 发送位置"); position.SelectedIndex = 1;
             Check(config.Inputs[0].PreFaderEffectSends.Contains("fx-1") && !config.Effects[0].Enabled, "Advanced pre-fader sends retain their original behavior without enabling the effect");
             Click(send, false);
             Check(!config.Inputs[0].EffectSends.ContainsKey("fx-1") && !config.Inputs[0].PreFaderEffectSends.Contains("fx-1"), "Disabling the send also clears only its associated pre-fader entry");

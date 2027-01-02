@@ -33,7 +33,9 @@ internal static class Program
             var config = Config(window); AudioEffectDefaults.DisableAll(config);
             Set(window, "_devices", new AudioDeviceInfo[] { new("fixture-microphone", "测试麦克风", true, false, 48000, 2, true), new("fixture-speaker", "测试扬声器", false, false, 48000, 2, true) });
             Call(window, "RebuildMixer"); window.VerifyStartup();
-            Check(window.Width <= 700, "Three-channel console adapts to a compact window without reserving the old processing sidebar");
+            window.Width = 700;
+            Call(window, "ArrangeSmokeSurface");
+            Check(((ScrollViewer)Field(window, "_stripScroll")!).ScrollableWidth <= 1, "Three-channel console fits a compact window");
             Check(!Tree((DependencyObject)window.Content).Any(item => item.GetType().Name is "ProcessingInspector" or "EasyProcessingWorkspace"), "Mixing workspace contains no processing sidebar or sound-effect editors");
             window.SaveSnapshot(Path.Combine(directory, "01-console-three-channels.png"));
             foreach (int width in new[] { 640, 900 })
@@ -49,7 +51,7 @@ internal static class Program
             var tabs = (TabControl)Field(window, "_effectsTabs")!;
             Check(tabs.Items.Cast<TabItem>().Select(tab => tab.Header!.ToString()).SequenceEqual(new[] { "简单调节", "高级参数", "混响与延时" }), "Sound effects have an independent parent workspace with three clear child tabs");
             Check(tabs.SelectedIndex == 0 && Tree((DependencyObject)window.Content).Any(item => item.GetType().Name == "EasyProcessingWorkspace"), "Opening sound effects defaults to simple controls for the selected channel");
-            Check(Field(window, "_effectsChannelId") as string == "in-2" && !(bool)Field(window, "_outputBank")!, "Strip shortcut selects the intended effect channel without changing the mixer bank");
+            Check(Field(window, "_effectsChannelId") as string == "in-2" && ((System.Collections.IDictionary)Field(window, "_stripBorders")!).Count == 6, "Strip shortcut selects the intended effect channel and keeps both sides of the mixer");
             Check(((ContentControl)Field(window, "_inspectorHost")!).Content is null && Field(window, "_auxiliaryEffectsWorkspace") is null, "Advanced and auxiliary editors are created only when their child tabs are opened");
             Check(JsonSerializer.Serialize(config) == untouched, "Opening or browsing the effect workspace does not change or enable any processing");
             window.Width = 1000; window.Height = 900; window.SaveSnapshot(Path.Combine(directory, "02-effects-simple-1000.png"));

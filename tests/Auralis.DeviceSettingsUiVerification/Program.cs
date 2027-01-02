@@ -33,12 +33,20 @@ internal static class Program
             var endpointFormats = new Dictionary<string, EndpointDeviceFormat> { ["fixture-input"] = new(48000, DeviceSampleFormat.Pcm16, 16, 16, 2), ["fixture-bus"] = new(48000, DeviceSampleFormat.Pcm16, 16, 16, 2) }; int formatWrites = 0; var requests = new List<(string Device, int Rate, DeviceSampleFormat Bits)>();
             SetField(window, "_readVirtualEndpointFormat", (Func<string, EndpointDeviceFormat>)(device => endpointFormats[device]));
             SetField(window, "_setVirtualEndpointFormat", (Func<string, int, DeviceSampleFormat, EndpointDeviceFormat>)((device, requestedRate, requestedBits) => { formatWrites++; requests.Add((device, requestedRate, requestedBits)); if (requestedRate == 192000) throw new System.Runtime.InteropServices.COMException("Fixture SetDeviceFormat failed (HRESULT 0x80070057).", unchecked((int)0x80070057)); var previous = endpointFormats[device]; var selectedRate = requestedRate == 0 ? previous.SampleRate : requestedRate; var selectedBits = requestedBits == DeviceSampleFormat.Auto ? previous.SampleFormat : requestedBits; return endpointFormats[device] = new(selectedRate, selectedBits, selectedBits == DeviceSampleFormat.Pcm24 ? 24 : 32, 32, 2); }));
-            Call(window, "ShowDeviceSettingsForChannel", "out-1");
-            var bank = (TabControl)Field(window, "_deviceSettingsTabs")!;
-            Check(bank.SelectedIndex == 1, "Output strip format shortcut opens output device tab");
-            var page = (FrameworkElement)Field(window, "_deviceSettingsRoot")!;
-            page.Measure(new Size(812, 660)); page.Arrange(new Rect(0, 0, 812, 660)); page.UpdateLayout();
-            var login = Descendants<System.Windows.Controls.Primitives.ToggleButton>(page).Single(t => AutomationProperties.GetName(t) == "强制自启动");
+            SetField(window, "_readChannelLabels", (Func<IReadOnlyList<ChannelLabel>>)(() =>
+                [new(VirtualDeviceRole.Input, 1, "播放", "播放 (Auralis Input 1)"),
+                 new(VirtualDeviceRole.Bus, 2, "直播", "直播 (虚拟总线 2)")]));
+            Call(window, "SwitchWorkspace", "settings");
+            var settings = (FrameworkElement)((ContentControl)Field(window, "_workspace")!).Content;
+            settings.Measure(new Size(812, 660)); settings.Arrange(new Rect(0, 0, 812, 660)); settings.UpdateLayout();
+            var fields = Descendants<TextBox>(settings).ToArray();
+            Check(fields.Length == 2 && fields[0].Text == "Auralis Input 1" && fields[1].Text == "直播", "Settings reads both current and legacy Windows names");
+            var reset = Descendants<Button>(settings).Single(b => Equals(b.Content, "恢复默认名称"));
+            reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(fields[1].Text == "Auralis Output 2", "Default restores an English output name without applying");
+            Descendants<Button>(settings).Single(b => Equals(b.Content, "撤销编辑")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(fields[1].Text == "直播", "Cancel restores a custom Windows name");
+            var login = Descendants<System.Windows.Controls.Primitives.ToggleButton>(settings).Single(t => AutomationProperties.GetName(t) == "强制自启动");
             Check(login.IsChecked == false, "Login launch defaults to off without a user registration");
             var changes = new List<bool>();
             SetField(window, "_writeConsoleStartup", (Action<bool>)changes.Add);
@@ -46,17 +54,23 @@ internal static class Program
             {
                 login.IsChecked = enabled;
                 login.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                page.UpdateLayout();
+                settings.UpdateLayout();
             }
             ToggleLogin(true);
             Check(changes.SequenceEqual([true]) && (bool)Field(window, "_forceAutoStart")!, "Enabling the slider persists the choice and enables recovery");
-            SaveSnapshot(page, Path.ChangeExtension(report, "enabled.png"));
+            SaveSnapshot(settings, Path.ChangeExtension(report, "enabled.png"));
             SetField(window, "_writeConsoleStartup", (Action<bool>)(_ => throw new UnauthorizedAccessException("fixture")));
             ToggleLogin(false);
             Check(login.IsChecked == true && (bool)Field(window, "_forceAutoStart")!, "A rejected startup change restores the slider");
             SetField(window, "_writeConsoleStartup", (Action<bool>)changes.Add);
             ToggleLogin(false);
             Check(changes.SequenceEqual([true, false]) && !(bool)Field(window, "_forceAutoStart")!, "Disabling startup removes automatic recovery");
+            Call(window, "ShowDeviceSettingsForChannel", "out-1");
+            var bank = (TabControl)Field(window, "_deviceSettingsTabs")!;
+            Check(bank.SelectedIndex == 1, "Output strip format shortcut opens output device tab");
+            var page = (FrameworkElement)Field(window, "_deviceSettingsRoot")!;
+            page.Measure(new Size(812, 660)); page.Arrange(new Rect(0, 0, 812, 660)); page.UpdateLayout();
+            Check(bank.Items.Count == 2 && !Descendants<System.Windows.Controls.Primitives.ToggleButton>(page).Any(t => AutomationProperties.GetName(t) == "强制自启动"), "Device format page has no startup or name settings");
             var masterBuffer = Find(page, "Engine Buffer Size");
             var toolbarBuffer = (ComboBox)Field(window, "_bufferChoice")!;
             Choose(masterBuffer, 2048);

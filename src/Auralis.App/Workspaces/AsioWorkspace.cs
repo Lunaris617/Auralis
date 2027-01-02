@@ -65,8 +65,7 @@ public sealed class AsioWorkspace : UserControl, IDisposable
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => RefreshStatus(), Dispatcher);
         _applyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _applyTimer.Tick += async (_, _) => { _applyTimer.Stop(); await Guard(ConnectAsync); };
-        Loaded += (_, _) => { if (!_disposed) { Refresh(); _timer.Start(); } };
-        Unloaded += (_, _) => _timer.Stop();
+        _timer.Stop();
         RefreshDrivers(); SetMode(AsioRoutingMode.HardwareIo);
     }
 
@@ -193,8 +192,8 @@ public sealed class AsioWorkspace : UserControl, IDisposable
         _master.Visibility = mode == AsioRoutingMode.HardwareIo ? Visibility.Visible : Visibility.Collapsed;
         (_flowSource.Text, _flowCenter.Text, _flowDestination.Text, _description.Text) = mode switch
         {
-            AsioRoutingMode.HardwareIo => ("ASIO 硬件输入", "调音台输入与输出总线", "ASIO 硬件输出", "通过设备厂商的 ASIO 驱动访问硬件。物理输出走 ASIO 时绕过 Windows 共享混音；每个输入和输出按连续声道分配。"),
-            AsioRoutingMode.VirtualLoopback => ("DAW 输出", "调音台输入与输出总线", "DAW 输入", "让 DAW 与调音台双向交换音频。DAW 输出进入输入通道；输出总线送到 DAW 输入。物理播放设备仍由调音台输出设置决定。"),
+            AsioRoutingMode.HardwareIo => ("ASIO 硬件输入", "调音台输入与输出通道", "ASIO 硬件输出", "通过设备厂商的 ASIO 驱动访问硬件。物理输出走 ASIO 时绕过 Windows 共享混音；每个输入和输出按连续声道分配。"),
+            AsioRoutingMode.VirtualLoopback => ("DAW 输出", "调音台输入与输出通道", "DAW 输入", "让 DAW 与调音台双向交换音频。DAW 输出进入输入通道；输出通道送到 DAW 输入。物理播放设备仍由调音台输出设置决定。"),
             _ => ("输入通道干声", "DAW 外部处理", "同号返回，再进入通道 DSP", "为每条输入提供独立的外部发送和返回。返回替换 DSP 之前的干声；只有明确启用的输入会参与，其他输入保持原路径。")
         };
         _flowDetail.Text = mode == AsioRoutingMode.Insert ? "同号发送 / 返回占用完整输入声道数；未启用的通道发送静音。DAW 与调音台必须使用相同采样率。" : "声道从 1 开始连续编号；每条可承载 2 / 4 / 6 / 8 声道，单方向最多 80 声道。";
@@ -469,6 +468,8 @@ public sealed class AsioWorkspace : UserControl, IDisposable
     private static int SelectedNumber(ComboBox field, string name) => field.SelectedItem is int number ? number : throw new InvalidOperationException("请选择" + name + "。");
     private void ShowError(Exception error) { _notice.Text = error.Message; _notice.Foreground = Warning; }
     private void ReleaseConnection() { _router?.Dispose(); _router = null; var session = _session; var bridge = _bridge; _session = null; _bridge = null; _connectedConfiguration = null; _connectionSettings = null; if (session is not null) session.Dispose(); else bridge?.Dispose(); }
+    internal void SetPolling(bool active) => _timer.IsEnabled = active && !_disposed;
+
     public void Dispose() { if (_disposed) return; EnsureStopped(); _timer.Stop(); _applyTimer.Stop(); _lifetime.Cancel(); ReleaseConnection(); _lifetime.Dispose(); _disposed = true; }
     private static IEnumerable<int> ValidBuffers(AsioDriverCapabilities capability)
     {

@@ -15,9 +15,9 @@ public static class OutputBusAddressing
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(bus);
         int index = configuration.Outputs.IndexOf(bus);
-        if (index < 0) throw new ArgumentException("总线不属于当前配置。", nameof(bus));
+        if (index < 0) throw new ArgumentException("输出通道不属于当前配置。", nameof(bus));
         string address = bus.BusAddress ?? $"A{index + 1}";
-        if (!IsCanonical(address)) throw new InvalidDataException("总线地址必须为 A1–A10 或 B1–B10。");
+        if (!IsCanonical(address)) throw new InvalidDataException("输出通道地址必须为 A1–A10 或 B1–B10。");
         return address;
     }
 
@@ -36,7 +36,7 @@ public static class OutputBusAddressing
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(bus);
         int index = configuration.Outputs.IndexOf(bus);
-        if (index < 0) throw new ArgumentException("总线不属于当前配置。", nameof(bus));
+        if (index < 0) throw new ArgumentException("输出通道不属于当前配置。", nameof(bus));
         var resolved = ResolveUniqueAddresses(configuration);
         char prefix = isVirtual ? 'B' : 'A';
         string address = resolved[index];
@@ -44,7 +44,7 @@ public static class OutputBusAddressing
         {
             var used = resolved.Where((_, position) => position != index).ToHashSet(StringComparer.Ordinal);
             address = Enumerable.Range(1, 10).Select(number => $"{prefix}{number}").FirstOrDefault(value => !used.Contains(value))
-                ?? throw new InvalidOperationException("该类输出总线已达到 10 条上限。");
+                ?? throw new InvalidOperationException("该类输出通道已达到 10 条上限。");
             resolved[index] = address;
         }
         ApplyAddresses(configuration, bus, resolved, index);
@@ -58,11 +58,11 @@ public static class OutputBusAddressing
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(address);
         int index = configuration.Outputs.IndexOf(bus);
-        if (index < 0) throw new ArgumentException("总线不属于当前配置。", nameof(bus));
-        if (!IsCanonical(address)) throw new InvalidDataException("总线地址必须为 A1–A10 或 B1–B10。");
+        if (index < 0) throw new ArgumentException("输出通道不属于当前配置。", nameof(bus));
+        if (!IsCanonical(address)) throw new InvalidDataException("输出通道地址必须为 A1–A10 或 B1–B10。");
         var resolved = ResolveUniqueAddresses(configuration);
         if (resolved.Where((_, position) => position != index).Contains(address, StringComparer.Ordinal))
-            throw new InvalidOperationException($"总线地址 {address} 已由另一条总线使用，请先更改该总线。");
+            throw new InvalidOperationException($"输出通道地址 {address} 已由另一条输出通道使用，请先更改该输出通道。");
         resolved[index] = address;
         ApplyAddresses(configuration, bus, resolved, index);
         return address;
@@ -88,7 +88,7 @@ public static class OutputBusAddressing
         for (int index = 0; index < addresses.Length; index++)
         {
             addresses[index] = GetAddress(configuration, configuration.Outputs[index]);
-            if (!used.Add(addresses[index])) throw new InvalidDataException("总线地址不可重复。");
+            if (!used.Add(addresses[index])) throw new InvalidDataException("输出通道地址不可重复。");
         }
         return addresses;
     }

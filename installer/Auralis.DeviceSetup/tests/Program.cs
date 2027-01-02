@@ -26,26 +26,27 @@ void Reject(Action action, string name, string? expected = null)
 }
 UpdateVerification.Run(Check, Reject);
 DriverLifecycleVerification.Run(Check, Reject);
-if (args.Length == 1 && args[0] == "--update-only")
-{
-    Console.WriteLine(JsonSerializer.Serialize(new { success = true, checks = passed, installed = false, devicesChanged = false, systemTrustChanged = false }));
-    return;
-}
-
+ChannelRenameVerification.Run(Check, Reject);
 var now = DateTimeOffset.UtcNow;
 var namedPlan = Auralis.DeviceSetup.Program.CreatePlan(10, 10);
 Check(namedPlan.Devices.Count == 20 && namedPlan.Devices.Select(device => device.FriendlyName).Distinct().Count() == 20,
-    "Twenty Chinese adapter names remain distinct across both roles");
-Check(namedPlan.Devices[0].FriendlyName == "虚拟输入 1" && namedPlan.Devices[9].FriendlyName == "虚拟输入 10" &&
-    namedPlan.Devices[10].FriendlyName == "虚拟总线 1" && namedPlan.Devices[19].FriendlyName == "虚拟总线 10",
-    "Chinese adapter display names use unpadded indices at both boundaries");
+    "Twenty English adapter names remain distinct across both roles");
+Check(namedPlan.Devices[0].FriendlyName == "Auralis Input 1" && namedPlan.Devices[9].FriendlyName == "Auralis Input 10" &&
+    namedPlan.Devices[10].FriendlyName == "Auralis Output 1" && namedPlan.Devices[19].FriendlyName == "Auralis Output 10",
+    "English adapter display names use unpadded indices at both boundaries");
 Check(namedPlan.Devices.All(device => device.InstanceId == $"ROOT\\AuralisCable\\{(device.Role == "input" ? "Input" : "Bus")}{device.Index:00}" &&
     device.HardwareId == $"ROOT\\AuralisCable_{(device.Role == "input" ? "Input" : "Bus")}{device.Index:00}"),
-    "Chinese display names preserve every original padded hardware and instance ID");
+    "English display names preserve every original padded hardware and instance ID");
 DeviceReceipt CopyReceipt(DeviceReceipt receipt) => JsonSerializer.Deserialize<DeviceReceipt>(
     JsonSerializer.Serialize(receipt, Auralis.DeviceSetup.Program.JsonOptions), Auralis.DeviceSetup.Program.JsonOptions)!;
 Auralis.DeviceSetup.Program.ValidateReceipt(CopyReceipt(namedPlan));
-Check(true, "New Chinese removal receipts survive their actual JSON representation");
+Check(true, "New English removal receipts survive their actual JSON representation");
+var previousReceipt = CopyReceipt(namedPlan);
+previousReceipt.Devices = previousReceipt.Devices.Select(device => device with {
+    FriendlyName = device.Role == "input" ? $"虚拟输入 {device.Index}" : $"虚拟总线 {device.Index}"
+}).ToList();
+Auralis.DeviceSetup.Program.ValidateReceipt(CopyReceipt(previousReceipt));
+Check(true, "Previous Chinese receipts remain valid");
 var legacyReceipt = CopyReceipt(namedPlan);
 legacyReceipt.Devices = legacyReceipt.Devices.Select(device => device with {
     FriendlyName = device.Role == "input" ? $"Auralis Input {device.Index:00}" : $"Auralis Bus {device.Index:00}"
@@ -62,15 +63,21 @@ void RejectReceiptEdit(Action<DeviceReceipt> edit, string name)
     edit(receipt);
     Reject(() => Auralis.DeviceSetup.Program.ValidateReceipt(receipt), name);
 }
-RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { FriendlyName = "Auralis Input 1" }, "Approximate legacy names are rejected");
-RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { FriendlyName = "虚拟输入 01" }, "Padded Chinese aliases are rejected");
-RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { FriendlyName = "录音 (虚拟输入 1)" }, "Endpoint names cannot replace the receipt adapter name");
+RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { FriendlyName = "Auralis Input 2" }, "Names belonging to a different index are rejected");
+RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { FriendlyName = "Auralis Input 001" }, "Unrecognized padding is rejected");
+RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { FriendlyName = "录音 (Auralis Input 1)" }, "Endpoint names cannot replace the receipt adapter name");
 RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { HardwareId = "ROOT\\ForeignDevice" }, "Legacy-name compatibility cannot broaden the hardware boundary");
 RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { InstanceId = "ROOT\\AuralisCable\\Input11" }, "Legacy-name compatibility cannot introduce another instance");
 RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { Role = "bus" }, "Legacy-name compatibility cannot change the role");
 RejectReceiptEdit(receipt => receipt.Devices[0] = receipt.Devices[0] with { Index = 2 }, "Legacy-name compatibility cannot change the index");
 RejectReceiptEdit(receipt => receipt.Devices[1] = receipt.Devices[0], "Legacy-name compatibility still rejects duplicate devices");
 RejectReceiptEdit(receipt => receipt.Devices.RemoveAt(0), "Legacy-name compatibility still enforces all quota entries");
+if (args.Length == 1 && args[0] == "--update-only")
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { success = true, checks = passed, installed = false, devicesChanged = false, systemTrustChanged = false }));
+    return;
+}
+
 Check(TestSigningEnvironment.Evaluate("uefi", false, 3).TestSigningEnabled == true, "Diagnostic reads the active TESTSIGN bit on UEFI");
 Check(TestSigningEnvironment.Evaluate("bios", false, 3).FirmwareType == "bios", "Diagnostic preserves verified legacy BIOS information");
 Check(TestSigningEnvironment.Evaluate("uefi", true, 3).SecureBootEnabled == true, "Diagnostic reports Secure Boot on without throwing");
