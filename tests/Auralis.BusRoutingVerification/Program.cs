@@ -158,7 +158,7 @@ Test("Actual output resolver binds three distinct devices by ID, independent of 
 Test("Default endpoint aliases cannot silently open one device for two buses", () =>
 {
     var config = Dry(1, 3); config.Outputs[0].DeviceId = "default"; config.Outputs[1].DeviceId = "render-1";
-    Throws<InvalidOperationException>(() => ResolveOutputs(config, Devices(3)), "只能由一条总线");
+    Throws<InvalidOperationException>(() => ResolveOutputs(config, Devices(3)), "只能由一条输出通道");
 });
 
 Test("Missing and capture-only endpoint IDs cannot redirect to another playback endpoint", () =>

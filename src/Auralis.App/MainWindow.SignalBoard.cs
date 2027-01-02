@@ -11,81 +11,87 @@ namespace Auralis.App;
 
 public sealed partial class MainWindow
 {
-    private const double InputWidth = 114, OutputWidth = 106, BankGap = 12;
+    private const double InputWidth = 110, OutputWidth = 104;
     private readonly UniformGrid _sources = new();
     private readonly UniformGrid _sinks = new();
-    private readonly TextBlock _inputLegend = Studio.Label("", 14, Teal, true);
-    private readonly TextBlock _outputLegend = Studio.Label("", 14, Amber, true);
-    private readonly TextBlock _sendHint = Studio.Label("点击编号发送  ·  右键调节增益", 11, Muted);
+    private readonly Button _inputPage = new();
+    private readonly Button _outputPage = new();
+    private readonly TextBlock _sendHint = Studio.Label("", 12, Muted);
+    private string? _lastInput, _lastOutput;
+    private bool _showOutputs;
+    private static readonly Brush OutputActive = Studio.ColorOf("#403122");
 
     private void BuildSignalBoard()
     {
-        var inputs = _configuration.Inputs;
-        var outputs = _configuration.Outputs;
         _stripHost.RowDefinitions.Clear();
-        _stripHost.ColumnDefinitions.Clear();
-        _stripHost.ColumnDefinitions.Add(new());
-        _stripHost.ColumnDefinitions.Add(new() { Width = new GridLength(BankGap) });
-        _stripHost.ColumnDefinitions.Add(new());
-        _stripHost.RowDefinitions.Add(new() { Height = new GridLength(34) });
-        _stripHost.RowDefinitions.Add(new() { Height = new GridLength(148) });
-        _stripHost.RowDefinitions.Add(new() { Height = new GridLength(34) });
+        _stripHost.RowDefinitions.Add(new() { Height = new GridLength(31) });
         _stripHost.RowDefinitions.Add(new());
         _sources.Children.Clear();
         _sinks.Children.Clear();
-        _inputLegend.Text = $"输入通道    {inputs.Count:00}";
-        _outputLegend.Text = $"输出母线    {outputs.Count:00}";
-        _inputLegend.Margin = _outputLegend.Margin = new Thickness(8, 0, 0, 0);
-        _sendHint.HorizontalAlignment = HorizontalAlignment.Right;
-        _sendHint.Margin = new Thickness(0, 0, 8, 0);
-        Place(_inputLegend, 0, 0);
-        Place(_sendHint, 0, 0);
-        Place(_sources, 0, 1, 3);
-        _channelTools.BorderBrush = Line;
-        _channelTools.BorderThickness = new Thickness(1);
-        _channelTools.Background = Studio.Surface;
-        Place(_channelTools, 2, 0, 2);
-        Place(_outputLegend, 2, 2);
-        Place(_sinks, 2, 3);
-        void Place(FrameworkElement element, int column, int row, int span = 1)
+        _inputPage.Content = $"输入通道    {_configuration.Inputs.Count:00}";
+        _outputPage.Content = $"输出通道    {_configuration.Outputs.Count:00}";
+        var summary = new DockPanel { Margin = new Thickness(5, 0, 5, 0) };
+        DockPanel.SetDock(_sendHint, Dock.Right);
+        summary.Children.Add(_sendHint);
+        _pathLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+        _pathLabel.Margin = new Thickness(0, 0, 10, 0);
+        summary.Children.Add(_pathLabel);
+        Grid.SetRow(summary, 0);
+        _stripHost.Children.Add(summary);
+        foreach (var bank in new[] { _sources, _sinks })
         {
-            Grid.SetColumn(element, column);
-            Grid.SetRow(element, row);
-            Grid.SetRowSpan(element, span);
-            _stripHost.Children.Add(element);
+            bank.Rows = 1;
+            Grid.SetRow(bank, 1);
+            _stripHost.Children.Add(bank);
         }
-        for (int index = 0; index < inputs.Count; index++)
-            _sources.Children.Add(ChannelStrip(inputs[index].Id, $"{index + 1:00}", Teal, true));
-        foreach (var bus in outputs)
+        for (int i = 0; i < _configuration.Inputs.Count; i++)
+            _sources.Children.Add(ChannelStrip(_configuration.Inputs[i].Id, $"{i + 1:00}", Teal, true));
+        foreach (var bus in _configuration.Outputs)
         {
             var address = OutputBusAddressing.GetAddress(_configuration, bus);
             var accent = OutputBusAddressing.IsVirtual(_configuration, bus) ? Studio.Violet : Amber;
             _sinks.Children.Add(ChannelStrip(bus.Id, address, accent, false));
         }
-        _pathLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+    }
+
+    private void SelectMixerPage(bool outputs)
+    {
+        var id = outputs
+            ? _configuration.Outputs.FirstOrDefault(o => o.Id == _lastOutput)?.Id ?? _configuration.Outputs[0].Id
+            : _configuration.Inputs.FirstOrDefault(i => i.Id == _lastInput)?.Id ?? _configuration.Inputs[0].Id;
+        SelectChannel(id);
+    }
+
+    private void ShowMixerBank(bool outputs)
+    {
+        bool changed = outputs != _showOutputs;
+        _showOutputs = outputs;
+        if (outputs) _lastOutput = _selectedId;
+        else _lastInput = _selectedId;
+        _sources.Visibility = outputs ? Visibility.Collapsed : Visibility.Visible;
+        _sinks.Visibility = outputs ? Visibility.Visible : Visibility.Collapsed;
+        _inputPage.Background = outputs ? Brushes.Transparent : Studio.Active;
+        _inputPage.Foreground = outputs ? Muted : Teal;
+        _outputPage.Background = outputs ? OutputActive : Brushes.Transparent;
+        _outputPage.Foreground = outputs ? Amber : Muted;
+        _sendHint.Text = outputs ? "滚轮微调  ·  双击归零" : "点击编号发送  ·  右键调节增益";
+        if (changed)
+        {
+            UpdateStripWidths();
+            _stripScroll?.ScrollToLeftEnd();
+            _stripBorders[_selectedId].BringIntoView();
+            Studio.Reveal(outputs ? _sinks : _sources, .78, 5);
+            if (_presenting) RefreshLevels(_engine.GetStatus());
+        }
     }
 
     private Border ChannelStrip(string id, string code, Brush accent, bool source)
     {
         _accents[id] = accent;
-        var body = new DockPanel { Margin = new Thickness(4, 3, 4, 4) };
-        var heading = new DockPanel { Height = 27 };
-        DockPanel.SetDock(heading, Dock.Top);
-        var badge = Badge(code, accent);
-        badge.Padding = new Thickness(2);
-        badge.MinWidth = 24;
-        badge.Margin = new Thickness(0, 0, 4, 0);
-        heading.Children.Add(badge);
-        var title = Studio.Label("", 12, strong: true);
-        title.TextTrimming = TextTrimming.CharacterEllipsis;
-        heading.Children.Add(title);
-        body.Children.Add(heading);
-
-        var device = Studio.Label("", 11, Muted);
-        device.TextTrimming = TextTrimming.CharacterEllipsis;
-        device.Margin = new Thickness(5, 0, 5, 3);
-        DockPanel.SetDock(device, Dock.Top);
-        body.Children.Add(device);
+        var body = new DockPanel { Margin = new Thickness(5, 6, 5, 5) };
+        var tools = source ? InputTools(Input(id), int.Parse(code) - 1) : OutputTools(Output(id));
+        DockPanel.SetDock(tools, Dock.Top);
+        body.Children.Add(tools);
         UniformGrid? sends = null;
         if (source)
         {
@@ -107,7 +113,7 @@ public sealed partial class MainWindow
             switches.Children.Add(button);
         }
         // Keep the mute row full width when the sends form a side column.
-        body.Children.Insert(2, switches);
+        body.Children.Insert(1, switches);
 
         var levels = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
         levels.ColumnDefinitions.Add(new());
@@ -120,31 +126,28 @@ public sealed partial class MainWindow
         Grid.SetColumn(meter, 1);
         levels.Children.Add(fader);
         levels.Children.Add(meter);
-        body.Children.Add(levels);
+        body.Children.Add(new Border { Background = Studio.Inset, CornerRadius = new CornerRadius(6), Child = levels, Margin = new Thickness(0, 4, 0, 3) });
 
         var border = new Border
         {
             Child = body, Background = Studio.Surface, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(3), Margin = new Thickness(1, 2, 1, 2)
+            CornerRadius = new CornerRadius(9), Margin = new Thickness(2, 1, 2, 2)
         };
         _stripBorders[id] = border;
         void ArrangeStrip(double width, double height)
         {
-            bool side = source && width >= 138 && height >= 258;
-            bool caption = width >= 130 && height >= 216;
-            title.FontSize = width >= 160 ? 14 : width < 112 ? 11 : 12;
-            device.Visibility = caption ? Visibility.Visible : Visibility.Collapsed;
+            bool side = source && width >= 154 && height >= 420;
             switches.Columns = 2;
-            switches.Height = height >= 335 ? 40 : 28;
+            switches.Height = height >= 510 ? 38 : 28;
             DockPanel.SetDock(switches, Dock.Bottom);
-            double space = width - 12;
+            double space = width - 14;
             if (sends != null)
             {
                 int count = sends.Children.Count;
                 if (side)
                 {
-                    double available = height - switches.Height - 60;
-                    int columns = count * 26 <= available ? 1 : 2;
+                    double available = height - switches.Height - 205;
+                    int columns = count * 30 <= available ? 1 : 2;
                     sends.Columns = columns;
                     sends.Width = Math.Min(Math.Min(54 * columns, width * .29), space - 85);
                     sends.Height = Math.Min(available, Math.Ceiling((double)count / columns) * 38);
@@ -154,15 +157,15 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    sends.Columns = count <= 5 ? count : (count + 1) / 2;
+                    sends.Columns = count >= 5 && space >= 106 ? 5 : Math.Min(count, Math.Max(3, Math.Min(5, (int)(space / 24))));
                     sends.Width = double.NaN;
-                    sends.Height = count <= 5 ? 31 : height >= 270 ? 62 : 50;
+                    sends.Height = Math.Ceiling((double)count / sends.Columns) * (height >= 510 ? 32 : 26);
                     DockPanel.SetDock(sends, Dock.Bottom);
                 }
                 foreach (ToggleButton point in sends.Children)
                     point.FontSize = (side ? sends.Width : space) / sends.Columns >= 28 ? 13 : 10.5;
             }
-            levels.Width = Math.Min(133, space);
+            levels.Width = Math.Clamp(space, 60, 136);
         }
         ArrangeStrip(InputWidth - 4, 200);
         border.SizeChanged += (_, args) => ArrangeStrip(args.NewSize.Width, args.NewSize.Height);
@@ -170,20 +173,6 @@ public sealed partial class MainWindow
         border.GotKeyboardFocus += (_, _) => SelectChannel(id);
         _channelRefreshers[id] = () =>
         {
-            title.Text = source ? Input(id).Name : Output(id).Name;
-            if (!source && title.Text.StartsWith("输出总线 ", StringComparison.Ordinal))
-                title.Text = title.Text[2..];
-            var endpoint = source ? Input(id).DeviceId : Output(id).DeviceId;
-            device.Text = endpoint switch
-            {
-                null when source => $"自动 · {Input(id).ExpectedDeviceName ?? VirtualDeviceNaming.GetInputName(int.Parse(code))}",
-                null when code.StartsWith('B') => $"虚拟总线 {code[1..]}",
-                null => "内部总线",
-                "external" => source ? "播放器" : "ASIO",
-                "default" => "默认播放设备",
-                _ => _devices.FirstOrDefault(d => d.Id == endpoint)?.Name ?? "设备未连接"
-            };
-            heading.ToolTip = source ? $"{title.Text} · {device.Text}" : BusDescription(id);
             fader.Value = source ? Input(id).GainDb : Output(id).GainDb;
             mute.IsChecked = source ? Input(id).Muted : Output(id).Muted;
             alt.IsChecked = source ? Input(id).Solo : Output(id).Limiter;
@@ -322,7 +311,7 @@ public sealed partial class MainWindow
             foreach (var meter in _meters.Values) meter.Clear();
             return;
         }
-        foreach (var reading in status.Inputs.Concat(status.Outputs))
+        foreach (var reading in _showOutputs ? status.Outputs : status.Inputs)
             if (_meters.TryGetValue(reading.Id, out var meter))
                 meter.Update(reading.PeakLeft, reading.PeakRight, reading.Rms);
     }

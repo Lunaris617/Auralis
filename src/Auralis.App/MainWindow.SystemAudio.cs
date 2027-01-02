@@ -31,7 +31,7 @@ public sealed partial class MainWindow
         var toggle = new ToggleButton { Content = "接管系统声音", Padding = new Thickness(12, 5, 12, 5), MinHeight = 32, FontSize = 12, Margin = new Thickness(8, 0, 0, 0) };
         _systemAudioToggle = toggle; AutomationProperties.SetName(toggle, "接管系统声音");
         var choices = _devices.Where(device => !device.IsCapture && VirtualDeviceNaming.TryParse(device.Name, out var role, out _) && role == VirtualDeviceRole.Input)
-            .Select(device => new SystemAudioInputOption(device.Id, VirtualDeviceNaming.GetDisplayName(device.Name))).OrderBy(option => option.Name, StringComparer.Ordinal).ToArray();
+            .Select(device => new SystemAudioInputOption(device.Id, VirtualLabel(VirtualDeviceNaming.GetDisplayName(device.Name)))).OrderBy(option => option.Name, StringComparer.Ordinal).ToArray();
         var input = new ComboBox { ItemsSource = choices, DisplayMemberPath = nameof(SystemAudioInputOption.Name), MinHeight = 32, FontSize = 12, MaxWidth = 210, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 130 };
         _systemAudioInput = input; AutomationProperties.SetName(input, "系统播放入口");
         var restore = Button("恢复原设备"); restore.FontSize = 12; restore.MinHeight = 32; restore.Margin = new Thickness(10, 0, 0, 0); _systemAudioRestore = restore; DockPanel.SetDock(restore, Dock.Right); selection.Children.Add(restore); DockPanel.SetDock(toggle, Dock.Right); selection.Children.Add(toggle); selection.Children.Add(input); content.Children.Add(selection);
@@ -196,7 +196,7 @@ public sealed partial class MainWindow
         if (_systemAudioRestore is not null) _systemAudioRestore.IsEnabled = !_systemAudioOperation && snapshot?.HasRecoveryReceipt == true;
         string? targetName = _devices.FirstOrDefault(device => device.Id == snapshot?.TargetDeviceId)?.Name;
         if (_systemAudioRecoveryError is not null) { _systemAudioStatus.Text = _systemAudioRecoveryError; _systemAudioStatus.Foreground = Amber; }
-        else if (snapshot?.IsActive == true) { _systemAudioStatus.Text = $"实际默认播放：{snapshot.ActiveRoles.Count}/3 个系统角色 → {(targetName is null ? "虚拟输入（未连接）" : VirtualDeviceNaming.GetDisplayName(targetName))}"; _systemAudioStatus.Foreground = Teal; }
+        else if (snapshot?.IsActive == true) { _systemAudioStatus.Text = $"实际默认播放：{snapshot.ActiveRoles.Count}/3 个系统角色 → {(targetName is null ? "虚拟输入（未连接）" : VirtualLabel(VirtualDeviceNaming.GetDisplayName(targetName)))}"; _systemAudioStatus.Foreground = Teal; }
         else if (snapshot?.HasRecoveryReceipt == true) { _systemAudioStatus.Text = "系统默认设备已改变；保留了上次接管记录，可恢复原设备。"; _systemAudioStatus.Foreground = Amber; }
         else { _systemAudioStatus.Text = "未接管；系统默认设备保持原设置。"; _systemAudioStatus.Foreground = Muted; }
     }

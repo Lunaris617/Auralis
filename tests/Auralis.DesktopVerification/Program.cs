@@ -337,11 +337,11 @@ internal static class Program
         {
             Set(window, "_smokeTesting", true); Set(window, "_configuration", configuration); Set(window, "_devices", devices);
             Invoke(window, "RebuildMixer");
-            var host = (ContentControl)Get(window, "_channelTools")!;
+            var strips = (Dictionary<string, Border>)Get(window, "_stripBorders")!;
             bool output = false;
             ComboBox Picker(int index)
             {
-                Invoke(window, "SelectChannel", output ? configuration.Outputs[index].Id : configuration.Inputs[index].Id);
+                var host = strips[output ? configuration.Outputs[index].Id : configuration.Inputs[index].Id];
                 return LogicalDescendants<ComboBox>(host).Single(box => box.Items.OfType<object>().Any(item => item.GetType().Name == "DeviceOption"));
             }
             string[] Ids(ComboBox box) => box.Items.OfType<object>().Select(item => (string?)Get(item, "Id")).Where(id => id is not (null or "external" or "default")).Cast<string>().OrderBy(id => id, StringComparer.Ordinal).ToArray();
@@ -354,7 +354,7 @@ internal static class Program
             Check("actual-B-picker-selection-keeps-numbered-B3-device-binding", configuration.Outputs[1].BusAddress == "B3" && configuration.Outputs[1].DeviceId == "bus-capture-3" && !configuration.Outputs[1].Exclusive);
             configuration.Inputs[0].DeviceId = "input-capture-legacy"; configuration.Inputs[0].Exclusive = true;
             configuration.Outputs[1].DeviceId = "bus-render-legacy"; Invoke(window, "RebuildMixer");
-            Check("actual-rebuild-migrates-known-old-input-to-stable-alias", configuration.Inputs[0].DeviceId is null && configuration.Inputs[0].ExpectedDeviceName == "虚拟输入 1" && !configuration.Inputs[0].Exclusive);
+            Check("actual-rebuild-migrates-known-old-input-to-stable-alias", configuration.Inputs[0].DeviceId is null && configuration.Inputs[0].ExpectedDeviceName == "Auralis Input 1" && !configuration.Inputs[0].Exclusive);
             Check("actual-rebuild-migrates-known-old-B3-to-capture-with-number-kept", configuration.Outputs[1].DeviceId == "bus-capture-3" && configuration.Outputs[1].BusAddress == "B3");
             configuration.Inputs[0].DeviceId = "disconnected-opaque-input"; configuration.Outputs[1].DeviceId = "physical-render"; Invoke(window, "RebuildMixer");
             Check("actual-rebuild-preserves-unproven-input-and-foreign-B-bindings-for-correction", configuration.Inputs[0].DeviceId == "disconnected-opaque-input" && configuration.Outputs[1].DeviceId == "physical-render");

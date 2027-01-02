@@ -97,6 +97,9 @@ public sealed partial class MainWindow
 
     private void UpdateWorkspacePolling()
     {
+        bool live = _presenting && !_smokeTesting && _workspace.Content is TopologyPage;
+        _engine.MonitorSends(live);
+        if (_workspace.Content is TopologyPage topology) topology.SetLive(live);
         foreach (var page in _functionalPages.Values)
         {
             var visible = _presenting && ReferenceEquals(page, _workspace.Content);

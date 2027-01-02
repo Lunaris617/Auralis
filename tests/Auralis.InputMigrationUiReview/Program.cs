@@ -43,8 +43,8 @@ internal static class Program
             config.Inputs[1].DeviceId = "external"; config.Inputs[1].ExpectedDeviceName = null;
             config.Inputs[2].DeviceId = "physical-mic"; config.Inputs[2].ExpectedDeviceName = "虚拟输入 1";
             Set(window, "_configuration", config); Call(window, "RebuildMixer"); window.VerifyStartup();
-            Check(config.Inputs[0].DeviceId is null && config.Inputs[0].ExpectedDeviceName == "虚拟输入 2" && !config.Inputs[0].Exclusive, "Disappeared Windows render GUID reaches App normalization and becomes the saved Input 2 alias");
-            Check(Find(window, "in-1 输入设备").SelectedItem.ToString() == "自动 / 虚拟输入 2", "WPF source picker shows the recovered cross-strip virtual source");
+            Check(config.Inputs[0].DeviceId is null && config.Inputs[0].ExpectedDeviceName == "Auralis Input 2" && !config.Inputs[0].Exclusive, "Disappeared Windows render GUID reaches App normalization and becomes the saved Input 2 alias");
+            Check(Find(window, "in-1 输入设备").SelectedItem.ToString() == "自动 / Auralis Input 2", "WPF source picker shows the recovered cross-strip virtual source");
             var resolved = InputDeviceRouting.ResolveInputs(config, devices);
             Check(resolved.Count == 2 && resolved["in-1"] == "fresh-input-2" && resolved["in-3"] == "physical-mic" && !resolved.ContainsKey("in-2"), "Engine-side resolver uses the same recovered source, keeps present physical binding, and skips external");
             Check(config.Inputs[2].DeviceId == "physical-mic" && config.Inputs[2].ExpectedDeviceName == "虚拟输入 1", "Migration never changes a present physical endpoint despite a stale virtual alias");
@@ -56,10 +56,10 @@ internal static class Program
             Call(window, "ApplyExternalConfiguration", bad);
             Check(bad.Inputs[0].DeviceId == "bus-1" && Find(window, "in-1 输入设备").SelectedItem.ToString() == "设备不可用 · 请重新选择", "Invalid own Bus input remains an unavailable binding rather than being silently rerouted");
             var picker = Find(window, "in-1 输入设备");
-            Check(picker.Items.Cast<object>().Count(item => SelectedId(item) == "bus-1") == 1 && !picker.Items.Cast<object>().Any(item => item.ToString() == "虚拟总线 1"), "Invalid own endpoint is represented once by the generic fault placeholder, never as an offered own device");
+            Check(picker.Items.Cast<object>().Count(item => SelectedId(item) == "bus-1") == 1 && !picker.Items.Cast<object>().Any(item => item.ToString() == "Auralis Output 1"), "Invalid own endpoint is represented once by the generic fault placeholder, never as an offered own device");
             bad = bad.Clone(); bad.Inputs[0].DeviceId = OldRender; bad.Inputs[0].ExpectedDeviceName = "虚拟输入 1";
             Call(window, "ApplyExternalConfiguration", bad);
-            Check(bad.Inputs[0].DeviceId is null && bad.Inputs[0].ExpectedDeviceName == "虚拟输入 1" && Find(window, "in-1 输入设备").SelectedItem.ToString() == "自动 / 虚拟输入 1", "Applying another old render GUID through the normal external-config path refreshes the existing WPF picker");
+            Check(bad.Inputs[0].DeviceId is null && bad.Inputs[0].ExpectedDeviceName == "Auralis Input 1" && Find(window, "in-1 输入设备").SelectedItem.ToString() == "自动 / Auralis Input 1", "Applying another old render GUID through the normal external-config path refreshes the existing WPF picker");
             Check(((AudioDeviceInfo)Call(window, "ResolveVirtualFormatEndpoint", "in-1", true)!).Id == "fresh-input-1", "Recovered selection and virtual format controls resolve the same endpoint");
             Check(!window.IsVisible && !(bool)Field(window, "_startupRequested")! && !(bool)Field(window, "_engineRequested")! && !((AudioEngine)Field(window, "_engine")!).GetStatus().IsRunning, "Window was never shown, Loaded never requested startup, and engine was never requested or running");
             window.DisposeForSmokeTest(); window = null;

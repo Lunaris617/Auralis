@@ -123,7 +123,7 @@ internal sealed unsafe class VirtualCableClient : ICaptureEndpointStream, IRende
     public int Write(ReadOnlySpan<float> samples, int frames)
     {
         CheckOwner();
-        if (_role != VirtualDeviceRole.Bus) throw new InvalidOperationException("只有虚拟总线桥可写入。");
+        if (_role != VirtualDeviceRole.Bus) throw new InvalidOperationException("只有虚拟输出桥可写入。");
         if (frames < 0 || frames > samples.Length / Channels) throw new ArgumentOutOfRangeException(nameof(frames));
         if (frames == 0) return 0;
         if (!IsActive) { _writtenFrames += frames; return frames; } // No recording app: discard instead of accumulating obsolete audio.

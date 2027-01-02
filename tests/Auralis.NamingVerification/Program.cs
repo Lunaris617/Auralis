@@ -25,7 +25,7 @@ foreach (int index in Enumerable.Range(1, 10))
         {
             string canonical = VirtualDeviceNaming.GetName(role, number);
             string legacy = $"Auralis {(role == VirtualDeviceRole.Input ? "Input" : "Bus")} {number:00}";
-            string[] aliases = [canonical, legacy, legacy.ToUpperInvariant(), $"播放 ({canonical})", $"录音 ({canonical})", $"Speakers ({legacy})", $"SinkDescription Sample ({legacy})", $"播放（{canonical}）"];
+            string[] aliases = [canonical, role == VirtualDeviceRole.Input ? $"虚拟输入 {number}" : $"虚拟总线 {number}", legacy, legacy.ToUpperInvariant(), $"播放 ({canonical})", $"录音 ({canonical})", $"Speakers ({legacy})", $"SinkDescription Sample ({legacy})", $"播放（{canonical}）"];
             foreach (string alias in aliases)
             {
                 Check(VirtualDeviceNaming.TryParse(alias, out var actualRole, out int actualIndex), alias);
@@ -60,7 +60,7 @@ Test("Physical-device profile substring matching remains available", () =>
     Check(!VirtualDeviceNaming.MatchesExpectedName("Microphone (USB Audio Device)", " "), "Blank matched");
 });
 
-Test("Generated names are bounded and new defaults use concise Chinese", () =>
+Test("Generated names are bounded and new defaults use English", () =>
 {
     foreach (var role in Enum.GetValues<VirtualDeviceRole>())
     {
@@ -71,9 +71,9 @@ Test("Generated names are bounded and new defaults use concise Chinese", () =>
     var configuration = MixerConfiguration.CreateDefault(10, 10); configuration.Validate();
     for (int index = 0; index < 10; index++)
     {
-        Equal($"虚拟输入 {index + 1}", configuration.Inputs[index].Name);
+        Equal($"Auralis Input {index + 1}", configuration.Inputs[index].Name);
         Equal(configuration.Inputs[index].Name, configuration.Inputs[index].ExpectedDeviceName);
-        Equal($"输出总线 {index + 1}", configuration.Outputs[index].Name);
+        Equal($"Auralis Output {index + 1}", configuration.Outputs[index].Name);
         Equal($"in-{index + 1}", configuration.Inputs[index].Id);
         Equal($"out-{index + 1}", configuration.Outputs[index].Id);
         Equal($"A{index + 1}", configuration.Outputs[index].BusAddress);
@@ -91,6 +91,9 @@ Test("Legacy generated labels migrate without touching custom labels or routing 
         configuration.Inputs[index].DeviceId = $"capture-{index}";
         configuration.Outputs[index].DeviceId = $"render-{index}";
     }
+    configuration.Inputs[0].Name = "Auralis Input 01";
+    configuration.Outputs[0].Name = "Auralis Bus 01";
+    configuration.Outputs[1].Name = "虚拟总线 2";
     configuration.Inputs[2].Name = "工作话筒";
     configuration.Inputs[2].ExpectedDeviceName = "USB microphone";
     configuration.Outputs[2].Name = "耳机监听";
@@ -98,9 +101,9 @@ Test("Legacy generated labels migrate without touching custom labels or routing 
     VirtualDeviceNaming.NormalizeLegacyConfigurationNames(configuration);
     for (int index = 0; index < 10; index++)
     {
-        Equal(index == 2 ? "工作话筒" : $"虚拟输入 {index + 1}", configuration.Inputs[index].Name);
-        Equal(index == 2 ? "USB microphone" : $"虚拟输入 {index + 1}", configuration.Inputs[index].ExpectedDeviceName);
-        Equal(index == 2 ? "耳机监听" : $"输出总线 {index + 1}", configuration.Outputs[index].Name);
+        Equal(index == 2 ? "工作话筒" : $"Auralis Input {index + 1}", configuration.Inputs[index].Name);
+        Equal(index == 2 ? "USB microphone" : $"Auralis Input {index + 1}", configuration.Inputs[index].ExpectedDeviceName);
+        Equal(index == 2 ? "耳机监听" : $"Auralis Output {index + 1}", configuration.Outputs[index].Name);
         Equal($"capture-{index}", configuration.Inputs[index].DeviceId);
         Equal($"render-{index}", configuration.Outputs[index].DeviceId);
         Equal($"in-{index + 1}", configuration.Inputs[index].Id);
@@ -128,9 +131,9 @@ Test("Importing an old scene converts generated labels while preserving its save
         legacy.Inputs[0].DeviceId = "saved-capture-endpoint";
         File.WriteAllText(path, JsonSerializer.Serialize(legacy));
         var imported = ProfileStore.Import(path);
-        Equal("虚拟输入 1", imported.Inputs[0].Name);
-        Equal("虚拟输入 1", imported.Inputs[0].ExpectedDeviceName);
-        Equal("输出总线 1", imported.Outputs[0].Name);
+        Equal("Auralis Input 1", imported.Inputs[0].Name);
+        Equal("Auralis Input 1", imported.Inputs[0].ExpectedDeviceName);
+        Equal("Auralis Output 1", imported.Outputs[0].Name);
         Equal("saved-capture-endpoint", imported.Inputs[0].DeviceId);
         Equal(File.ReadAllText(path), JsonSerializer.Serialize(legacy));
     }

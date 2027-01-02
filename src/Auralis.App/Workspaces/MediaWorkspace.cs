@@ -100,7 +100,7 @@ public sealed class MediaWorkspace : UserControl, IDisposable
         var routing = new Grid { Margin = new Thickness(0, 6, 0, 0) };
         routing.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); routing.ColumnDefinitions.Add(new() { Width = new GridLength(28) }); routing.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         var target = new StackPanel(); target.Children.Add(Text("播放到输入通道", 12, FontWeights.SemiBold)); _input.Margin = new Thickness(0, 7, 0, 0); _input.DisplayMemberPath = nameof(Target.Name); _input.SelectionChanged += (_, _) => { if (!_refreshing && _input.SelectedItem is Target choice) _session.PlaybackTargetInputId = choice.Id; }; target.Children.Add(_input);
-        target.ToolTip = "在混音台启用此输入的路由，即可送往一个或多个输出总线。"; routing.Children.Add(target);
+        target.ToolTip = "在混音台启用此输入的路由，即可送往一个或多个输出通道。"; routing.Children.Add(target);
         var gain = new StackPanel(); Grid.SetColumn(gain, 2);
         var gainHeading = new DockPanel(); _gainLabel.FontSize = 12; _gainLabel.Foreground = Accent; DockPanel.SetDock(_gainLabel, Dock.Right); gainHeading.Children.Add(_gainLabel); gainHeading.Children.Add(Text("播放增益", 12, FontWeights.SemiBold)); gain.Children.Add(gainHeading);
         _gain.Margin = new Thickness(0, 10, 0, 0); _gain.ValueChanged += (_, _) => { _session.PlaybackGainDb = (float)_gain.Value; _gainLabel.Text = _gain.Value.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB"; }; gain.Children.Add(_gain);
@@ -114,7 +114,7 @@ public sealed class MediaWorkspace : UserControl, IDisposable
         var recorder = new StackPanel();
         body.Children.Add(Studio.Pair(Studio.Card(player), Studio.Card(recorder)));
         var recordHeading = new DockPanel();
-        var recordingTitle = new StackPanel(); recordingTitle.Children.Add(Text("总线录音", 17, FontWeights.SemiBold)); recordingTitle.Children.Add(Text("按下开始后写入文件；多个总线按下列顺序交错为独立声道。", 11, brush: Quiet, margin: new Thickness(0, 5, 0, 0)));
+        var recordingTitle = new StackPanel(); recordingTitle.Children.Add(Text("多轨录音", 17, FontWeights.SemiBold)); recordingTitle.Children.Add(Text("按下开始后写入文件；多个输出通道按下列顺序交错为独立声道。", 11, brush: Quiet, margin: new Thickness(0, 5, 0, 0)));
         _recordState.FontSize = 12; _recordState.Foreground = Quiet; _recordState.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(_recordState, Dock.Right); recordHeading.Children.Add(_recordState); recordHeading.Children.Add(recordingTitle); recorder.Children.Add(recordHeading);
         _buses.Margin = new Thickness(0, 8, 0, 4); recorder.Children.Add(_buses);
         _recordFormat.Foreground = Quiet; _recordFormat.FontSize = 11; _recordFormat.TextWrapping = TextWrapping.Wrap; _recordFormat.Margin = new Thickness(0, 0, 0, 12); recorder.Children.Add(_recordFormat);
@@ -131,7 +131,7 @@ public sealed class MediaWorkspace : UserControl, IDisposable
         _encoding.SelectedIndex = 0; formatGroup.Children.Add(_encoding);
         _recordTime.FontFamily = new FontFamily("Bahnschrift, Segoe UI"); _recordTime.FontSize = 20; _recordTime.Text = "00:00.000"; _recordTime.Margin = new Thickness(12, 0, 0, 0); _recordTime.VerticalAlignment = VerticalAlignment.Center; formatGroup.Children.Add(_recordTime); recordControls.Children.Add(formatGroup); recorder.Children.Add(recordControls);
         _recordHealth.Foreground = Quiet; _recordHealth.FontSize = 11; _recordHealth.TextWrapping = TextWrapping.Wrap;
-        _recordHealth.ToolTip = "samples/ch 表示每声道的采样数；所有声道共享同一采样时间轴，不乘以声道数。队列为等待磁盘写入的采样数；总线缺失为至少一条录音总线缺失时的采样数。"; recorder.Children.Add(_recordHealth);
+        _recordHealth.ToolTip = "samples/ch 表示每声道的采样数；所有声道共享同一采样时间轴，不乘以声道数。队列为等待磁盘写入的采样数；输出通道缺失为至少一条录音通道缺失时的采样数。"; recorder.Children.Add(_recordHealth);
         _notice.Foreground = Alert; _notice.FontSize = 12; _notice.TextWrapping = TextWrapping.Wrap; _notice.Margin = new Thickness(0, 18, 0, 0); body.Children.Add(_notice);
         return new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
@@ -156,7 +156,7 @@ public sealed class MediaWorkspace : UserControl, IDisposable
     private void BrowseRecordingPath()
     {
         if (_recordBusy || _session.Recorder.GetStatus().IsRecording) return;
-        var dialog = new SaveFileDialog { Title = "保存总线录音", Filter = "WAVE / RF64 文件|*.wav", DefaultExt = ".wav", AddExtension = true, OverwritePrompt = true, FileName = string.IsNullOrWhiteSpace(_recordPath.Text) ? "Auralis-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".wav" : Path.GetFileName(_recordPath.Text) };
+        var dialog = new SaveFileDialog { Title = "保存多轨录音", Filter = "WAVE / RF64 文件|*.wav", DefaultExt = ".wav", AddExtension = true, OverwritePrompt = true, FileName = string.IsNullOrWhiteSpace(_recordPath.Text) ? "Auralis-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".wav" : Path.GetFileName(_recordPath.Text) };
         if (!string.IsNullOrWhiteSpace(_recordPath.Text)) dialog.InitialDirectory = Path.GetDirectoryName(_recordPath.Text);
         if (dialog.ShowDialog(Window.GetWindow(this)) == true) { _recordPath.Text = dialog.FileName; _recordPath.ToolTip = dialog.FileName; _allowOverwrite = File.Exists(dialog.FileName); }
     }
@@ -167,7 +167,7 @@ public sealed class MediaWorkspace : UserControl, IDisposable
         bool stopping = _session.Recorder.GetStatus().IsRecording;
         if (!stopping)
         {
-            if (_busSelectors.Values.All(x => x.IsChecked != true)) { Notice("请至少选择一个录音总线。", true); return; }
+            if (_busSelectors.Values.All(x => x.IsChecked != true)) { Notice("请至少选择一个录音通道。", true); return; }
             if (string.IsNullOrWhiteSpace(_recordPath.Text)) BrowseRecordingPath();
             if (string.IsNullOrWhiteSpace(_recordPath.Text)) return;
             else if (File.Exists(_recordPath.Text) && !_allowOverwrite)
@@ -186,7 +186,7 @@ public sealed class MediaWorkspace : UserControl, IDisposable
                 var encoding = ((EncodingChoice)_encoding.SelectedItem).Value;
                 await _session.StartRecordingAsync(_recordPath.Text, ids, encoding, overwrite: _allowOverwrite, cancellationToken: _lifetime.Token);
                 _allowOverwrite = false;
-                if (!_disposed) Notice("正在录制所选总线。", false);
+                if (!_disposed) Notice("正在录制所选输出通道。", false);
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -236,7 +236,7 @@ public sealed class MediaWorkspace : UserControl, IDisposable
         int perBus = _session.ChannelsPerStrip;
         int channels = selected.Length * perBus;
         string order = string.Join("；", selected.Select((pair, index) => $"{pair.Value.Content} → {index * perBus + 1}–{(index + 1) * perBus}"));
-        _recordFormat.Text = channels == 0 ? "尚未选择录音总线" : $"{Rate(_session.SampleRate)} / {channels} ch  ·  {order}";
+        _recordFormat.Text = channels == 0 ? "尚未选择录音通道" : $"{Rate(_session.SampleRate)} / {channels} ch  ·  {order}";
     }
 
     private void RefreshStatus()
@@ -274,7 +274,7 @@ public sealed class MediaWorkspace : UserControl, IDisposable
             foreach (var selector in _busSelectors.Values) selector.IsEnabled = !recording.IsRecording && !_recordBusy;
             _recordState.Text = recording.Error is not null ? "录音错误" : recording.IsRecording ? "● 正在录音" : recording.WrittenFrames > 0 ? "文件已写入" : "待机"; _recordState.Foreground = recording.Error is not null ? Alert : recording.IsRecording ? RecordRed : Quiet;
             _recordTime.Text = Time(recording.Duration);
-            _recordHealth.Text = $"已写入 {recording.WrittenFrames:N0} samples/ch    队列 {recording.QueuedFrames:N0} samples/ch    丢失 {recording.DroppedFrames:N0} samples/ch    总线缺失 {recording.MissingBusFrames:N0} samples/ch";
+            _recordHealth.Text = $"已写入 {recording.WrittenFrames:N0} samples/ch    队列 {recording.QueuedFrames:N0} samples/ch    丢失 {recording.DroppedFrames:N0} samples/ch    输出通道缺失 {recording.MissingBusFrames:N0} samples/ch";
             _recordHealth.Foreground = recording.DroppedFrames > 0 || recording.MissingBusFrames > 0 ? Alert : Quiet;
             if (recording.IsRecording) _recordFormat.Text = $"WAVE / RF64 · {Rate(recording.SampleRate)} / {recording.Channels} ch  ·  {recording.FilePath}";
             else RefreshRecordingFormat();

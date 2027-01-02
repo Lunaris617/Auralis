@@ -161,7 +161,7 @@ public partial class MainWindow : Window
         DrawAddresses(InputPreview, "IN", options.InputCount, "#64E2C4");
         DrawAddresses(OutputPreview, "A", options.OutputCount, "#F6C478");
         TopologyTitle.Text = _pendingRecovery is null ? "安装后的通道配置" : "保留的通道配置";
-        CountSummary.Text = $"{options.InputCount} 个输入通道，{options.OutputCount} 个输出总线；" + (_pendingRecovery is not null ? "恢复期间保留原配置。" : "每组最多 10 个。" + (_existingInstallation is null ? "" : "更新保留现有通道，可增加上限。"));
+        CountSummary.Text = $"{options.InputCount} 个输入通道，{options.OutputCount} 个输出通道；" + (_pendingRecovery is not null ? "恢复期间保留原配置。" : "每组最多 10 个。" + (_existingInstallation is null ? "" : "更新保留现有通道，可增加上限。"));
     }
 
     private static void DrawAddresses(WrapPanel panel, string prefix, int count, string color)
@@ -341,7 +341,7 @@ public partial class MainWindow : Window
             if (!Path.GetFileName(Path.GetFullPath(options.InstallPath).TrimEnd(Path.DirectorySeparatorChar)).Equals("Auralis", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("请使用名为 Auralis 的专用安装文件夹。");
             if (options.InputCount is < 1 or > 10 || options.OutputCount is < 1 or > 10)
-                throw new ArgumentException("输入通道和输出总线数量必须介于 1 到 10。");
+                throw new ArgumentException("输入通道和输出通道数量必须介于 1 到 10。");
         }
         catch (Exception exception)
         {
@@ -440,7 +440,7 @@ public partial class MainWindow : Window
         PageSubtitle.Text = rebootRequired
             ? "请保存其他工作并手动重启 Windows，再打开 Auralis 使用音频设备。"
             : !canLaunch ? $"{completedLabel}。可以关闭安装程序。"
-            : completionTitle is null ? "安装完成。打开控制台后，选择音频设备并设置输入至输出总线的路由。" : $"{completionTitle}。可打开控制台查看音频设备与路由。";
+            : completionTitle is null ? "安装完成。打开控制台后，选择音频设备并设置输入至输出通道的路由。" : $"{completionTitle}。可打开控制台查看音频设备与路由。";
         InstallProgress.Visibility = Visibility.Visible;
         InstallProgress.IsIndeterminate = false;
         InstallProgress.Value = 1;

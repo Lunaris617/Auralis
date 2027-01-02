@@ -14,6 +14,17 @@ internal static class Program
         string path = Path.GetFullPath(args.FirstOrDefault() ?? "artifacts/driver-recovery-client-independent.json");
         try
         {
+            var names = new FakeBackend();
+            var namer = new DriverRecoveryClient(names);
+            await namer.RenameChannelsAsync("YWI=", false);
+            var plain = names.Calls.Single();
+            Check(plain.ArgumentList.SequenceEqual(["rename-channels", "--receipt", DriverRecoveryClient.ReceiptPath, "--names", "YWI="])
+                && plain.Verb == "runas", "Plain rename uses only installed receipt and one encoded argument");
+            await namer.RenameChannelsAsync("YWI=", true);
+            var hooked = names.Calls.Last();
+            Check(hooked.ArgumentList[^3].EndsWith("Recover-Driver.ps1") &&
+                hooked.ArgumentList.TakeLast(2).SequenceEqual(["-ChannelNames", "YWI="]) && hooked.Verb == "runas" && names.Calls.Count == 2,
+                "Custom rename uses the existing preflight/restart/after script exactly once");
             var backend = new FakeBackend { ReceiptExists = false };
             var client = new DriverRecoveryClient(backend);
             Check(await client.ReadStatusAsync() is null && backend.Calls.Count == 0, "An app-only installation with no receipt performs no process operation or UAC");

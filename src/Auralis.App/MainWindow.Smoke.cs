@@ -16,7 +16,7 @@ public sealed partial class MainWindow
 
     internal void ConfigureSmokeMixedBuses()
     {
-        if (_configuration.Outputs.Count < 2) throw new InvalidOperationException("A/B 验证需要至少两条输出总线。");
+        if (_configuration.Outputs.Count < 2) throw new InvalidOperationException("A/B 验证需要至少两条输出通道。");
         _configuration.Outputs[1].BusAddress = "B1";
         _configuration.Outputs[1].DeviceId = null;
         _configuration.Outputs[1].Exclusive = false;
@@ -45,7 +45,7 @@ public sealed partial class MainWindow
                 if (route.Enabled == oldValue || _sendToggles.Where(item => item.Input == inputId && item.Output == bus.Id).Any(item => item.Button.IsChecked != route.Enabled))
                     throw new InvalidOperationException("A/B 发送未更新原路由及矩阵。");
                 for (var index = 0; index < before.Length; index++) if (!ReferenceEquals(_configuration.Routes[index], route) && _configuration.Routes[index].Enabled != before[index])
-                    throw new InvalidOperationException("发送 A/B 总线影响了其他路由。");
+                    throw new InvalidOperationException("发送 A/B 输出通道影响了其他路由。");
                 send.Button.IsChecked = oldValue;
             }
             var addresses = _configuration.Outputs.Select(bus => (bus.Id, address: OutputBusAddressing.GetAddress(_configuration, bus))).ToArray();
@@ -85,8 +85,8 @@ public sealed partial class MainWindow
             legacy.Outputs[0].DeviceId = "external"; legacy.Outputs[1].DeviceId = _devices[0].Id; legacy.Outputs[2].DeviceId = "smoke-disconnected";
             NormalizeLegacyBusAddresses(legacy);
             if (!legacy.Outputs.Select(bus => OutputBusAddressing.GetAddress(legacy, bus)).SequenceEqual(new[] { "B1", "B2", "A3" }) || !legacy.Outputs.Select(bus => bus.Id).SequenceEqual(new[] { "out-1", "out-2", "out-3" }))
-                throw new InvalidOperationException("多个旧虚拟总线迁移时漏分配或改变了路由 ID。");
-            if (legacy.Outputs[0].Exclusive || legacy.Outputs[1].Exclusive) throw new InvalidOperationException("旧虚拟总线迁移后没有切换为共享模式。");
+                throw new InvalidOperationException("多个旧虚拟输出迁移时漏分配或改变了路由 ID。");
+            if (legacy.Outputs[0].Exclusive || legacy.Outputs[1].Exclusive) throw new InvalidOperationException("旧虚拟输出迁移后没有切换为共享模式。");
             if (legacy.Outputs[1].DeviceId != "smoke-current-virtual-capture")
                 throw new InvalidOperationException("旧 Bus 播放端点没有迁移到同编号录音端点。");
             legacy.Outputs[0].BusAddress = "A7"; legacy.Outputs[1].BusAddress = "B4"; legacy.Outputs[2].BusAddress = null;

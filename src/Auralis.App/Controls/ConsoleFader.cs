@@ -47,7 +47,7 @@ public sealed class ConsoleFader : FrameworkElement
     {
         Focusable = true; Cursor = Cursors.SizeNS; SnapsToDevicePixels = true;
         AutomationProperties.SetName(this, "通道增益");
-        ToolTip = "拖动调节增益；Shift 精调；双击或 Home 恢复 0 dB。";
+        ToolTip = "滚轮每格微调 0.1 dB，按住 Shift 精细拖动，双击或 Home 归零。";
         IsEnabledChanged += (_, _) => InvalidateVisual();
     }
 
@@ -135,7 +135,7 @@ public sealed class ConsoleFader : FrameworkElement
     }
 
     protected override void OnMouseEnter(MouseEventArgs e) { base.OnMouseEnter(e); InvalidateVisual(); }
-    protected override void OnMouseLeave(MouseEventArgs e) { base.OnMouseLeave(e); InvalidateVisual(); }
+    protected override void OnMouseLeave(MouseEventArgs e) { base.OnMouseLeave(e); _wheelDelta = 0; InvalidateVisual(); }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
@@ -154,7 +154,18 @@ public sealed class ConsoleFader : FrameworkElement
     }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { base.OnMouseLeftButtonUp(e); if (!_dragging) return; _dragging = false; ReleaseMouseCapture(); e.Handled = true; }
     protected override void OnLostMouseCapture(MouseEventArgs e) { base.OnLostMouseCapture(e); _dragging = false; }
-    protected override void OnMouseWheel(MouseWheelEventArgs e) { base.OnMouseWheel(e); if (!IsKeyboardFocused || !IsEnabled) return; Adjust(Math.Sign(e.Delta) * (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? .1 : .5)); e.Handled = true; }
+    private int _wheelDelta;
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (!IsEnabled || e.Handled || e.Delta == 0) return;
+        // Wheel events originate at the hit-tested element. Do not move keyboard focus.
+        e.Handled = true;
+        _wheelDelta += e.Delta;
+        int steps = Math.DivRem(_wheelDelta, Mouse.MouseWheelDeltaForOneLine, out _wheelDelta);
+        if (steps != 0) Adjust(steps * .1);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e); if (!IsEnabled) return; var step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? .1 : .5;

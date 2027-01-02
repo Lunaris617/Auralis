@@ -208,6 +208,7 @@ public sealed partial class MainWindow : Window
             if (_presenting)
             {
                 if (ReferenceEquals(_workspace.Content, _consoleWorkspace)) RefreshLevels(current);
+                else if (_workspace.Content is TopologyPage page) page.UpdateMeters(current);
                 _stats.Text = $"Float32   ·   估算延迟 {current.LatencyMs:0.0} ms   ·   XRUN {current.Xruns}";
                 RefreshDeviceFormatStatus(current);
             }
@@ -227,7 +228,13 @@ public sealed partial class MainWindow : Window
         _startButton.IsEnabled = !busy; _stopButton.IsEnabled = false; _refreshButton.IsEnabled = !busy;
         _driverRetryButton.IsEnabled = !busy;
         foreach (var control in _topologyControls) control.IsEnabled = !busy;
-        foreach (var pair in _exclusiveControls) pair.Value.IsEnabled = !busy && Output(pair.Key).DeviceId != "external" && !OutputBusAddressing.IsVirtual(_configuration, Output(pair.Key));
+        // Configuration replacement can complete before its old strips are removed.
+        foreach (var (id, toggle) in _exclusiveControls)
+        {
+            var output = _configuration.Outputs.Find(o => o.Id == id);
+            toggle.IsEnabled = !busy && output is not null && output.DeviceId != "external" &&
+                !OutputBusAddressing.IsVirtual(_configuration, output);
+        }
         UpdateTrayStatus();
     }
 
@@ -263,7 +270,15 @@ public sealed partial class MainWindow : Window
     private static Button Button(string text) => new() { Content = text };
     private static ToggleButton Toggle(string text, bool value) => new() { Content = text, IsChecked = value, MinHeight = 32, FontSize = 12 };
     private static SolidColorBrush Brush(string hex) { var result = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); result.Freeze(); return result; }
-    private sealed record DeviceOption(string? Id, string Name) { public override string ToString() => Name; }
+    private sealed record DeviceOption(string? Id, string Name)
+    {
+        public override string ToString() => Name;
+        public string Compact => Name.StartsWith("自动 / ", StringComparison.Ordinal)
+            ? CompactName(Name[5..]) : Name.StartsWith("仅内部混音", StringComparison.Ordinal) ? "仅内部混音" : Name;
+    }
+
+    private static string CompactName(string name) =>
+        name.StartsWith("Auralis ", StringComparison.Ordinal) && VirtualDeviceNaming.TryParse(name, out _, out _) ? name[8..] : name;
     private sealed record BufferOption(int Frames, int SampleRate) { public override string ToString() => $"{Frames} samples · {Frames * 1000.0 / SampleRate:0.00} ms"; }
     private sealed record SampleRateOption(int Hertz) { public override string ToString() => $"{Hertz / 1000.0:0.###} kHz"; }
 

@@ -114,9 +114,9 @@ public static class VirtualEndpointFormatService
         // InterfaceFriendlyName originates at the product's KS interface, unlike the user's editable endpoint label.
         // This scopes edits to the installed product; it is not an anti-spoofing security boundary against an administrator.
         if (!VirtualDeviceNaming.TryParse(identity.InterfaceName, out var role, out int index))
-            throw new InvalidOperationException("只能修改 Auralis 公开虚拟输入或虚拟总线的默认格式。");
+            throw new InvalidOperationException("只能修改 Auralis 公开虚拟输入或虚拟输出的默认格式。");
         if ((role == VirtualDeviceRole.Input && identity.IsCapture) || (role == VirtualDeviceRole.Bus && !identity.IsCapture))
-            throw new InvalidOperationException("请选择公开的虚拟输入播放端或虚拟总线录音端；内部传输端不支持此操作。");
+            throw new InvalidOperationException("请选择公开的虚拟输入播放端或虚拟输出录音端；内部传输端不支持此操作。");
         if (VirtualDeviceNaming.TryParse(identity.FriendlyName, out var labelledRole, out int labelledIndex) && (labelledRole != role || labelledIndex != index))
             throw new InvalidOperationException("虚拟端点的显示名称与原始接口标识不一致，请重新选择设备。");
     }

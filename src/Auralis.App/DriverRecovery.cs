@@ -57,7 +57,19 @@ public sealed class DriverRecoveryClient(IDriverRecoveryProcessBackend? backend 
 
     public async Task<int> RestartAsync() => (await _backend.RunAsync(CreateCommand("restart-driver", elevated: true))).ExitCode;
 
-    public async Task<int> RestartWithCustomHooksAsync()
+    public async Task<int> RestartWithCustomHooksAsync() => (await _backend.RunAsync(CreateHookCommand())).ExitCode;
+
+    internal async Task<int> RenameChannelsAsync(string encodedNames, bool customHooks)
+    {
+        if (!_backend.FileExists(ReceiptPath) || !_backend.FileExists(HelperPath))
+            throw new InvalidOperationException("缺少已安装的驱动助手或回执，请更新安装。");
+        var start = customHooks ? CreateHookCommand() : CreateCommand("rename-channels", elevated: true);
+        start.ArgumentList.Add(customHooks ? "-ChannelNames" : "--names");
+        start.ArgumentList.Add(encodedNames);
+        return (await _backend.RunAsync(start)).ExitCode;
+    }
+
+    private ProcessStartInfo CreateHookCommand()
     {
         string script = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "custom-hooks", "Recover-Driver.ps1"));
         if (!_backend.FileExists(script)) throw new InvalidOperationException("自定义驱动恢复脚本缺失，请重新安装 Auralis。 ");
@@ -67,7 +79,7 @@ public sealed class DriverRecoveryClient(IDriverRecoveryProcessBackend? backend 
             WorkingDirectory = Path.GetDirectoryName(HelperPath)!
         };
         foreach (string arg in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script }) start.ArgumentList.Add(arg);
-        return (await _backend.RunAsync(start)).ExitCode;
+        return start;
     }
 
     private static ProcessStartInfo CreateCommand(string verb, bool elevated)

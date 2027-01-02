@@ -19,8 +19,8 @@ public static class VirtualDeviceNaming
         if (index is < 1 or > 10) throw new ArgumentOutOfRangeException(nameof(index));
         return role switch
         {
-            VirtualDeviceRole.Input => $"虚拟输入 {index}",
-            VirtualDeviceRole.Bus => $"虚拟总线 {index}",
+            VirtualDeviceRole.Input => $"Auralis Input {index}",
+            VirtualDeviceRole.Bus => $"Auralis Output {index}",
             _ => throw new ArgumentOutOfRangeException(nameof(role))
         };
     }
@@ -66,7 +66,7 @@ public static class VirtualDeviceNaming
             if (TryParse(input.ExpectedDeviceName, out var role, out int index))
                 input.ExpectedDeviceName = GetName(role, index);
             for (int number = 1; number <= 10; number++)
-                if (input.Name == $"虚拟输入 {number:00}")
+                if (input.Name == $"虚拟输入 {number:00}" || input.Name == $"虚拟输入 {number}" || input.Name == $"Auralis Input {number:00}")
                 {
                     input.Name = GetInputName(number);
                     break;
@@ -74,9 +74,10 @@ public static class VirtualDeviceNaming
         }
         foreach (var output in configuration.Outputs)
             for (int number = 1; number <= 10; number++)
-                if (output.Name == $"输出总线 {number:00}")
+                if (output.Name == $"输出总线 {number:00}" || output.Name == $"输出总线 {number}" ||
+                    output.Name == $"虚拟总线 {number}" || output.Name == $"Auralis Bus {number:00}")
                 {
-                    output.Name = $"输出总线 {number}";
+                    output.Name = GetBusName(number);
                     break;
                 }
     }
@@ -96,6 +97,10 @@ public static class VirtualDeviceNaming
         else if (name.StartsWith("Auralis Input ", StringComparison.OrdinalIgnoreCase))
         {
             role = VirtualDeviceRole.Input; suffix = name[14..];
+        }
+        else if (name.StartsWith("Auralis Output ", StringComparison.OrdinalIgnoreCase))
+        {
+            role = VirtualDeviceRole.Bus; suffix = name["Auralis Output ".Length..];
         }
         else if (name.StartsWith("Auralis Bus ", StringComparison.OrdinalIgnoreCase))
         {

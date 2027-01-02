@@ -53,6 +53,8 @@ public sealed class AudioEngine : IDisposable
         return WasapiDevices.Enumerate();
     }
 
+    private volatile bool _monitorSends;
+    public void MonitorSends(bool visible) => _monitorSends = visible;
     public EngineStatus GetStatus() => Volatile.Read(ref _status);
 
     /// <summary>Control-thread snapshot of the configuration currently staged for the audio worker.</summary>
@@ -247,6 +249,7 @@ public sealed class AudioEngine : IDisposable
                     InputsPreparedBeforeDsp?.Invoke(inputBlocks, available);
                     foreach (var meter in allInputs) meter.Meter.Add(meter.Buffer, available);
                     mixer.Process(available);
+                    if (_monitorSends) mixer.CollectSendPeaks(available);
                     OutputsProcessed?.Invoke(outputBlocks, available);
                     Interlocked.Add(ref _processedFrames, available);
                     internalFrames += available;
@@ -264,7 +267,7 @@ public sealed class AudioEngine : IDisposable
                     var inputMeters = allInputs.Select(x =>
                     {
                         var capture = captures.Find(c => c.Id == x.Id);
-                        return x.Meter.Take(x.Id, capture is null ? 0 : capture.Queue.Underruns + capture.Stream.Discontinuities, capture?.Queue.Overruns ?? 0, mixer.GetReduction(x.Id));
+                        return x.Meter.Take(x.Id, capture is null ? 0 : capture.Queue.Underruns + capture.Stream.Discontinuities, capture?.Queue.Overruns ?? 0, mixer.GetReduction(x.Id), sendPeaks: mixer.TakeSendPeaks(x.Id, _monitorSends));
                     }).ToArray();
                     var outputMeters = allOutputs.Select(x =>
                     {
@@ -501,9 +504,9 @@ public sealed class AudioEngine : IDisposable
             }
             _samples += frames * channels;
         }
-        public MeterReading Take(string id, long underruns, long overruns, (float Compressor, float Gate, float DeEsser) reduction = default, float limiterReduction = 0)
+        public MeterReading Take(string id, long underruns, long overruns, (float Compressor, float Gate, float DeEsser) reduction = default, float limiterReduction = 0, float[]? sendPeaks = null)
         {
-            var meter = new MeterReading(id, _left, _right, _samples == 0 ? 0 : (float)Math.Sqrt(_sum / _samples), underruns, overruns, reduction.Compressor, reduction.Gate, reduction.DeEsser, limiterReduction, _channelPeaks.ToArray());
+            var meter = new MeterReading(id, _left, _right, _samples == 0 ? 0 : (float)Math.Sqrt(_sum / _samples), underruns, overruns, reduction.Compressor, reduction.Gate, reduction.DeEsser, limiterReduction, _channelPeaks.ToArray()) { SendPeaks = sendPeaks };
             _left = _right = 0; _sum = 0; _samples = 0;
             _channelPeaks.AsSpan().Clear();
             return meter;

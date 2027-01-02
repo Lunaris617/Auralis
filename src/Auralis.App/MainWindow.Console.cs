@@ -22,7 +22,6 @@ public sealed partial class MainWindow
     private UIElement? _consoleWorkspace;
     private ScrollViewer? _stripScroll;
     private readonly Grid _stripHost = new();
-    private readonly ContentControl _channelTools = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _pathLabel = Studio.Label("", 13, Studio.Ink, true);
     private readonly TextBlock _routeCount = Mono("", 13, Teal);
     private readonly Dictionary<string, Action> _channelRefreshers = [];
@@ -41,7 +40,8 @@ public sealed partial class MainWindow
         var main = new Grid(); main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(RailWidth) }); main.ColumnDefinitions.Add(new ColumnDefinition());
         var rail = new StackPanel { Margin = new Thickness(6, 8, 6, 8) };
         AddNavigation(rail, "console", "混音台");
-        AddFunctionalNavigation(rail); AddNavigation(rail, "devices", "设备");
+        AddNavigation(rail, "topology", "拓扑");
+        AddFunctionalNavigation(rail); AddNavigation(rail, "devices", "设备"); AddNavigation(rail, "settings", "设置");
         var railScroll = Scroll(rail); railScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         main.Children.Add(new Border { Background = Studio.Rail, Child = railScroll, BorderThickness = new Thickness(0, 0, 1, 0), BorderBrush = Line });
         _workspace.HorizontalContentAlignment = HorizontalAlignment.Stretch; _workspace.VerticalContentAlignment = VerticalAlignment.Stretch;
@@ -77,12 +77,12 @@ public sealed partial class MainWindow
         _bufferChoice.ToolTip = "Engine Buffer Size · 每次处理的采样数。时长按混音采样率计算，设备和 ASIO 缓冲分别设置。";
         System.Windows.Automation.AutomationProperties.SetName(_bufferChoice, "Engine Buffer Size");
         _bufferLabel.ToolTip = _bufferChoice.ToolTip; format.Children.Add(_bufferChoice);
-        _formatReadout.Margin = new Thickness(16, 0, 0, 0); _formatReadout.ToolTip = "混音采样率和每条总线的声道数。设备页可单独设置传输格式。";
+        _formatReadout.Margin = new Thickness(16, 0, 0, 0); _formatReadout.ToolTip = "混音采样率和各输出通道的声道数。设备页可单独设置传输格式。";
         format.Children.Add(_formatReadout); format.Children.Add(Studio.Divider(true));
         _refreshButton.Content = Studio.Icon("refresh"); _refreshButton.Padding = new Thickness(6); _refreshButton.Width = 42; _refreshButton.ToolTip = "刷新设备";
         _refreshButton.Background = Brushes.Transparent; _refreshButton.BorderThickness = new Thickness(0); _refreshButton.Foreground = Muted;
         System.Windows.Automation.AutomationProperties.SetName(_refreshButton, "刷新设备");
-        _refreshButton.Click += (_, _) => { RefreshDevices(); RebuildMixer(); }; format.Children.Add(_refreshButton);
+        _refreshButton.Click += (_, _) => { RefreshDevices(); RebuildMixer(); RefreshDeviceSettingsFromConfiguration(); }; format.Children.Add(_refreshButton);
         DockPanel.SetDock(format, Dock.Right); bar.Children.Add(format);
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
         _status.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = _status });
@@ -93,18 +93,29 @@ public sealed partial class MainWindow
     private UIElement BuildConsoleWorkspace()
     {
         var console = new Grid { Margin = new Thickness(14, 0, 14, 12) };
-        console.RowDefinitions.Add(new() { Height = new GridLength(42) });
+        console.RowDefinitions.Add(new() { Height = new GridLength(57) });
         console.RowDefinitions.Add(new());
-
-
-        var summary = new DockPanel { Margin = new Thickness(3, 0, 3, 0) };
-        summary.Children.Add(Studio.Label("信号流", 14, Muted, true));
-        summary.Children.Add(Studio.Divider(true));
-        DockPanel.SetDock(_routeCount, Dock.Right);
-        summary.Children.Add(_routeCount);
-        _pathLabel.Margin = new Thickness(0, 0, 10, 0);
-        summary.Children.Add(_pathLabel);
-        console.Children.Add(summary);
+        var header = new DockPanel { Margin = new Thickness(1, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+        var pages = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var page in new[] { _inputPage, _outputPage })
+        {
+            page.BorderThickness = new Thickness(0);
+            page.FontSize = 14;
+            page.FontWeight = FontWeights.SemiBold;
+            page.Width = 134;
+            page.Height = 35;
+            page.Click += (_, _) => SelectMixerPage(page == _outputPage);
+            pages.Children.Add(page);
+        }
+        header.Children.Add(new Border { Background = Studio.Inset, Padding = new Thickness(3), CornerRadius = new CornerRadius(9), Child = pages });
+        var routes = Studio.ActionButton("topology", "查看拓扑", "查看所有输入与输出之间的连接");
+        routes.Click += (_, _) => SwitchWorkspace("topology");
+        routes.Margin = new Thickness(14, 0, 0, 0);
+        DockPanel.SetDock(routes, Dock.Right);
+        header.Children.Add(routes);
+        _routeCount.HorizontalAlignment = HorizontalAlignment.Right;
+        header.Children.Add(_routeCount);
+        console.Children.Add(header);
 
         _stripScroll = Scroll(_stripHost);
         _stripScroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -137,6 +148,8 @@ public sealed partial class MainWindow
     private void SwitchWorkspace(string key)
     {
         if (key == "console") { _workspace.Content = _consoleWorkspace; RefreshConsoleControls(); UpdateStripWidths(); if (_presenting) RefreshLevels(_engine.GetStatus()); }
+        else if (key == "topology") _workspace.Content = BuildTopology();
+        else if (key == "settings") _workspace.Content = BuildSettingsWorkspace();
         else if (key == "devices") _workspace.Content = BuildDeviceWorkspace();
         else if (!SwitchFunctionalWorkspace(key)) return;
         UpdateWorkspacePolling();
@@ -157,9 +170,9 @@ public sealed partial class MainWindow
             int inputs = _devices.Count(device => !device.IsCapture && VirtualDeviceNaming.TryParse(device.Name, out var role, out _) && role == VirtualDeviceRole.Input);
             int buses = _devices.Count(device => device.IsCapture && OutputBusRouting.TryGetVirtualBusNumber(device, out _));
             bool available = inputs > 0 || buses > 0;
-            _driverState.Text = available ? $"●  驱动  {inputs} 输入 / {buses} 总线" : "●  虚拟驱动未连接";
+            _driverState.Text = available ? $"●  驱动  {inputs} 输入 / {buses} 输出" : "●  虚拟驱动未连接";
             _driverState.Foreground = inputs > 0 && buses > 0 ? Teal : Amber;
-            if (!available) ShowNotice("未检测到 Auralis 虚拟音频端点。可选择现有录音设备验证混音；虚拟输入和总线需要安装 Auralis 虚拟声卡驱动。", true);
+            if (!available) ShowNotice("未检测到 Auralis 虚拟音频端点。可选择现有录音设备验证混音；虚拟输入和输出需要安装 Auralis 虚拟声卡驱动。", true);
         }
         catch (Exception ex) { _devices = []; _driverState.Text = "●  无法读取音频设备"; _driverState.Foreground = Amber; ShowNotice(ex.Message, true); }
     }
@@ -172,6 +185,9 @@ public sealed partial class MainWindow
             NormalizeLegacyBusAddresses(_configuration);
             EnsureRoutes();
             if (_consoleWorkspace is null) return;
+            _topologyControls.RemoveAll(control => Equals(control.Tag, "strip"));
+            _exclusiveControls.Clear();
+            if (_pathLabel.Parent is Panel summary) summary.Children.Clear();
             _stripHost.Children.Clear();
             _meters.Clear();
             _controlRefreshers.Clear();
@@ -180,7 +196,8 @@ public sealed partial class MainWindow
             _sendToggles.Clear();
             _accents.Clear();
             BuildSignalBoard();
-            if (!_stripBorders.ContainsKey(_selectedId)) _selectedId = _configuration.Inputs[0].Id;
+            if (!_stripBorders.ContainsKey(_selectedId)) _selectedId = _showOutputs ? _configuration.Outputs[0].Id : _configuration.Inputs[0].Id;
+            if (_workspace.Content is FrameworkElement { Tag: "topology" }) _workspace.Content = BuildTopology();
             RefreshEffectsWorkspace();
             UpdateSelection();
             UpdateStripWidths();
@@ -209,7 +226,6 @@ public sealed partial class MainWindow
         if (_selectedId == id) return;
         _selectedId = id;
         UpdateSelection();
-        Studio.Reveal(_channelTools);
     }
 
     internal void SelectConsoleBankForSmoke(string bank)
@@ -221,13 +237,8 @@ public sealed partial class MainWindow
 
     private void UpdateSelection()
     {
-        _topologyControls.RemoveAll(control => Equals(control.Tag, "strip"));
-        _exclusiveControls.Clear();
-        _controlRefreshers.Clear();
-        var index = _configuration.Inputs.FindIndex(i => i.Id == _selectedId);
-        _channelTools.Content = index >= 0
-            ? InputTools(Input(_selectedId), index)
-            : OutputTools(Output(_selectedId));
+        int index = _configuration.Inputs.FindIndex(i => i.Id == _selectedId);
+        ShowMixerBank(index < 0);
         UpdateActions();
         HighlightPath();
     }
@@ -251,7 +262,7 @@ public sealed partial class MainWindow
             if (old is not null && JsonSerializer.Serialize(old.Processing) == JsonSerializer.Serialize(item.Processing)) item.Processing = old.Processing;
             if (old is not null && JsonSerializer.Serialize(old.PeakLimiter) == JsonSerializer.Serialize(item.PeakLimiter)) item.PeakLimiter = old.PeakLimiter;
         }
-        _configuration = configuration; if (topologyChanged || addressesChanged) { RebuildMixer(); RefreshBusDependentWorkspaces(); } else { var previous = _rebuilding; _rebuilding = true; try { foreach (var refresh in _controlRefreshers) refresh(); SynchronizeSends(); RefreshEffectsWorkspace(); } finally { _rebuilding = previous; } } ConfigurationChanged();
+        _configuration = configuration; if (topologyChanged || addressesChanged) { RebuildMixer(); RefreshBusDependentWorkspaces(); } else { var previous = _rebuilding; _rebuilding = true; try { foreach (var refresh in _controlRefreshers) refresh(); SynchronizeSends(); RefreshEffectsWorkspace(); if (_workspace.Content is FrameworkElement { Tag: "topology" }) _workspace.Content = BuildTopology(); } finally { _rebuilding = previous; } } ConfigurationChanged();
     }
     private void NormalizeLegacyBusAddresses(MixerConfiguration configuration)
     {

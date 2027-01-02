@@ -20,21 +20,43 @@ public sealed partial class MainWindow
     {
         _topologyControls.RemoveAll(control => Equals(control.Tag, "format")); _deviceSettingsRows.Clear(); _virtualEndpointEditors.Clear();
         var root = new Grid { Margin = new Thickness(18, 12, 18, 12) }; _deviceSettingsRoot = root;
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition());
-        var heading = Studio.PageHeader("设备与格式", action: Studio.Label("运行中可调节", 12, Teal));
-        heading.Margin = new Thickness(0, 0, 0, 2); root.Children.Add(heading);
-        static ScrollViewer Devices(UIElement list) => new() { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition());
+        var hint = Studio.Label("", 12, Teal);
+        var heading = Studio.PageHeader("设备与格式", action: hint);
+        heading.Margin = new Thickness(0, 0, 0, 8);
+        root.Children.Add(heading);
         var settings = new StackPanel();
-        settings.Children.Add(BuildStartupPanel());
         settings.Children.Add(BuildSystemAudioRoutingPanel());
-        Grid.SetRow(settings, 1); root.Children.Add(settings);
-        var master = BuildMasterFormatSettings(); Grid.SetRow(master, 2); root.Children.Add(master);
-        var tabs = new TabControl { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Margin = new Thickness(0, 10, 0, 0) }; _deviceSettingsTabs = tabs;
-        var inputs = new StackPanel(); foreach (var input in _configuration.Inputs) inputs.Children.Add(BuildDeviceSettingsRow(input.Id, true));
-        var outputs = new StackPanel(); foreach (var output in _configuration.Outputs) outputs.Children.Add(BuildDeviceSettingsRow(output.Id, false));
-        tabs.Items.Add(new TabItem { Header = $"输入设备  {_configuration.Inputs.Count}", Style = (Style)FindResource("ConsoleBankTab"), Content = Devices(inputs) });
-        tabs.Items.Add(new TabItem { Header = $"输出设备  {_configuration.Outputs.Count}", Style = (Style)FindResource("ConsoleBankTab"), Content = Devices(outputs) });
-        tabs.SelectedIndex = _deviceSettingsBank; tabs.SelectionChanged += (_, args) => { if (ReferenceEquals(args.Source, tabs)) _deviceSettingsBank = tabs.SelectedIndex; }; Grid.SetRow(tabs, 3); root.Children.Add(tabs); UpdateActions(); return root;
+        settings.Children.Add(BuildMasterFormatSettings());
+        var tabs = _deviceSettingsTabs = new TabControl { Padding = new Thickness(0, 9, 0, 0) };
+        Grid.SetRow(tabs, 1);
+        root.Children.Add(tabs);
+
+        DockPanel Bank(string caption, IEnumerable<string> ids, bool source)
+        {
+            var rows = new StackPanel();
+            foreach (var id in ids) rows.Children.Add(BuildDeviceSettingsRow(id, source));
+            var page = new DockPanel();
+            page.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            tabs.Items.Add(new TabItem { Header = caption, Content = page });
+            return page;
+        }
+        var inputs = Bank($"输入设备  {_configuration.Inputs.Count}", _configuration.Inputs.Select(i => i.Id), true);
+        var outputs = Bank($"输出设备  {_configuration.Outputs.Count}", _configuration.Outputs.Select(o => o.Id), false);
+        DockPanel.SetDock(settings, Dock.Top);
+        void SelectBank()
+        {
+            _deviceSettingsBank = tabs.SelectedIndex;
+            if (settings.Parent is DockPanel previous) previous.Children.Remove(settings);
+            hint.Text = "运行中可调节";
+            (_deviceSettingsBank == 0 ? inputs : outputs).Children.Insert(0, settings);
+        }
+        tabs.SelectedIndex = _deviceSettingsBank;
+        SelectBank();
+        tabs.SelectionChanged += (_, args) => { if (ReferenceEquals(args.Source, tabs)) SelectBank(); };
+        UpdateActions();
+        return root;
     }
 
     private UIElement BuildMasterFormatSettings()
@@ -78,7 +100,7 @@ public sealed partial class MainWindow
         }
         else if (external || (!capture && DeviceId() is null && !virtualDevice))
         {
-            var note = Text(external ? "软件链路：ASIO 格式在 ASIO 工作区设置。" : "内部总线：未绑定播放设备。在混音台的设备下拉框选择硬件输出。", 11, Muted); note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(0, 9, 0, 0); column.Children.Add(note);
+            var note = Text(external ? "软件链路：ASIO 格式在 ASIO 工作区设置。" : "内部混音：未绑定播放设备。在混音台的设备下拉框选择硬件输出。", 11, Muted); note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(0, 9, 0, 0); column.Children.Add(note);
         }
         else
         {
@@ -113,9 +135,9 @@ public sealed partial class MainWindow
     private string DeviceSettingsName(string id, bool capture)
     {
         string? deviceId = capture ? Input(id).DeviceId : Output(id).DeviceId; if (deviceId == "external") return "ASIO / 播放器";
-        var device = _devices.FirstOrDefault(item => item.Id == deviceId) ?? (deviceId == "default" ? _devices.FirstOrDefault(item => !item.IsCapture && item.IsDefault) : null); if (device is not null) return VirtualDeviceNaming.GetDisplayName(device.Name);
-        if (capture && deviceId is null) return Input(id).ExpectedDeviceName is { Length: > 0 } expected ? VirtualDeviceNaming.GetDisplayName(expected) : "自动输入";
-        if (!capture && deviceId is null) return OutputBusAddressing.IsVirtual(_configuration, Output(id)) ? $"虚拟总线 {OutputBusAddressing.GetAddress(_configuration, Output(id))[1..]}" : "未绑定设备"; return "设备不可用";
+        var device = _devices.FirstOrDefault(item => item.Id == deviceId) ?? (deviceId == "default" ? _devices.FirstOrDefault(item => !item.IsCapture && item.IsDefault) : null); if (device is not null) return VirtualLabel(VirtualDeviceNaming.GetDisplayName(device.Name));
+        if (capture && deviceId is null) return Input(id).ExpectedDeviceName is { Length: > 0 } expected ? VirtualLabel(VirtualDeviceNaming.GetDisplayName(expected)) : "自动输入";
+        if (!capture && deviceId is null) return OutputBusAddressing.IsVirtual(_configuration, Output(id)) ? VirtualLabel($"Auralis Output {OutputBusAddressing.GetAddress(_configuration, Output(id))[1..]}") : "未绑定设备"; return "设备不可用";
     }
 
     private void ShowDeviceSettingsForChannel(string id)
@@ -123,7 +145,11 @@ public sealed partial class MainWindow
         _deviceSettingsBank = _configuration.Outputs.Any(output => output.Id == id) ? 1 : 0; SwitchWorkspace("devices"); if (_deviceSettingsTabs is not null) _deviceSettingsTabs.SelectedIndex = _deviceSettingsBank;
         Dispatcher.BeginInvoke(new Action(() => { if (!_closing && _deviceSettingsRows.TryGetValue(id, out var row)) row.Surface.BringIntoView(); }));
     }
-    private void RefreshDeviceSettingsFromConfiguration() { if (ReferenceEquals(_workspace.Content, _deviceSettingsRoot)) _workspace.Content = BuildDeviceWorkspace(); }
+    private void RefreshDeviceSettingsFromConfiguration()
+    {
+        if (ReferenceEquals(_workspace.Content, _deviceSettingsRoot)) _workspace.Content = BuildDeviceWorkspace();
+        else if (_workspace.Content is FrameworkElement { Tag: "settings" }) _workspace.Content = BuildSettingsWorkspace();
+    }
     private void RefreshDeviceFormatStatus(EngineStatus status)
     {
         if (!ReferenceEquals(_workspace.Content, _deviceSettingsRoot)) return; var ids = _configuration.Inputs.Select(input => input.Id).Concat(_configuration.Outputs.Select(output => output.Id)); if (!_deviceSettingsRows.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(ids)) { RefreshDeviceSettingsFromConfiguration(); return; }

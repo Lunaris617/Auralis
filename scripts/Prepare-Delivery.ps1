@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([string]$Version)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -63,7 +63,7 @@ Auralis $Version
     version = $Version
     createdAtUtc = [DateTime]::UtcNow.ToString('o')
     sourcePackage = $build.packagePath
-    driverVersion = '0.3.4.0'
+    driverVersion = '0.3.5.0'
     systemChangesMade = $false
     filesVerified = $copied.Count
     files = $copied

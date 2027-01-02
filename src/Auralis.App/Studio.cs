@@ -11,10 +11,10 @@ namespace Auralis.App;
 // Single set of 24-unit strokes. Icons inherit the button's foreground in every state.
 internal static class Studio
 {
-    public static readonly Brush Canvas = ColorOf("#101215"), Rail = ColorOf("#14181C"), Surface = ColorOf("#1B2025"),
-        Raised = ColorOf("#262E35"), Inset = ColorOf("#12171B"), Edge = ColorOf("#353E44"),
-        Ink = ColorOf("#F2F5F6"), Soft = ColorOf("#A8B6C0"), Mint = ColorOf("#59E4BE"),
-        Amber = ColorOf("#FFC270"), Violet = ColorOf("#C7B0FF"), Active = ColorOf("#183E37");
+    public static readonly Brush Canvas = ColorOf("#0C1017"), Rail = ColorOf("#101620"), Surface = ColorOf("#171F2B"),
+        Raised = ColorOf("#242F3F"), Inset = ColorOf("#0F1621"), Edge = ColorOf("#2D3B4F"),
+        Ink = ColorOf("#F2F5F6"), Soft = ColorOf("#A3B4CB"), Mint = ColorOf("#55E5CB"),
+        Amber = ColorOf("#FFBF75"), Violet = ColorOf("#C2A7FF"), Active = ColorOf("#143E3D");
 
     public static void EnableMotion()
     {
@@ -24,6 +24,14 @@ internal static class Studio
                 if (sender is FrameworkElement control && ReferenceEquals(control, e.OriginalSource))
                     Reveal(control, .76, 1.4);
             }), true);
+        EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase),
+            UIElement.MouseEnterEvent, new System.Windows.Input.MouseEventHandler((sender, _) =>
+            {
+                if (sender is Button { IsVisible: true, IsEnabled: true } control &&
+                    control.Template?.FindName("Hover", control) is Border hover && SystemParameters.ClientAreaAnimation)
+                    hover.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1,
+                        TimeSpan.FromMilliseconds(100)) { FillBehavior = FillBehavior.Stop });
+            }));
         EventManager.RegisterClassHandler(typeof(TabControl), System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,
             new SelectionChangedEventHandler((sender, e) =>
             {
@@ -39,7 +47,7 @@ internal static class Studio
         DoubleAnimation Ease(double start) => new()
         {
             From = start, Duration = duration, FillBehavior = FillBehavior.Stop,
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
         element.BeginAnimation(UIElement.OpacityProperty, Ease(from));
         if (element.RenderTransform == Transform.Identity)
@@ -56,6 +64,7 @@ internal static class Studio
     private static string Stroke(string key) => key switch
     {
         "console" => "M5,3 V8 M5,12 V21 M12,3 V14 M12,18 V21 M19,3 V6 M19,10 V21 M2,8 H8 V12 H2 Z M9,14 H15 V18 H9 Z M16,6 H22 V10 H16 Z",
+        "topology" => "M2,9 H8 V15 H2 Z M16,3 H22 V9 H16 Z M16,15 H22 V21 H16 Z M8,12 H12 M16,6 H14 Q12,6 12,8 V16 Q12,18 14,18 H16",
         "routing" => "M3,4 H9 V10 H3 Z M15,14 H21 V20 H15 Z M9,7 H16 A3,3 0 0 1 19,10 V14 M15,17 H8 A3,3 0 0 1 5,14 V10",
         "channels" => "M3,7 H21 L17,3 M21,17 H3 L7,21 M9,12 H15",
         "effects" => "M2,10 V14 M6,6 V18 M10,2 V22 M14,7 V17 M18,4 V20 M22,10 V14",
@@ -65,6 +74,7 @@ internal static class Studio
         "control" => "M2,5 H22 V19 H2 Z M6,9 H6.5 M10,9 H10.5 M14,9 H14.5 M18,9 H18.5 M6,12 H6.5 M10,12 H10.5 M14,12 H14.5 M18,12 H18.5 M9,15 H15",
         "apps" => "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z",
         "scenes" => "M2,7 L12,2 22,7 12,12 Z M2,12 L12,17 22,12 M2,17 L12,22 22,17",
+        "settings" => "M3,6 H7 M11,6 H21 M3,12 H13 M17,12 H21 M3,18 H6 M10,18 H21 M7,4 H11 V8 H7 Z M13,10 H17 V14 H13 Z M6,16 H10 V20 H6 Z",
         "devices" => "M3,14 V12 A9,9 0 0 1 21,12 V14 M3,13 H8 V21 H5 A2,2 0 0 1 3,19 Z M21,13 H16 V21 H19 A2,2 0 0 0 21,19 Z",
         "open" => "M3,19 V5 H10 L12,7 H20 V10 M3,19 L6,10 H22 L19,19 Z",
         "save" => "M4,3 H16 L21,8 V21 H4 Z M8,3 V10 H16 V3 M8,21 V14 H17 V21",
