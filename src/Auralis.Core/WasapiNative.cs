@@ -75,6 +75,19 @@ internal static class WasapiNative
         finally { Release(properties); }
     }
 
+    internal static string? TryGetInterfaceName(IMMDevice device)
+    {
+        if (device.OpenPropertyStore(0, out var properties) < 0) return null;
+        try
+        {
+            var key = new PropertyKey(new Guid("026E516E-B814-414B-83CD-856D6FEF4822"), 2);
+            if (properties.GetValue(ref key, out var value) < 0) return null;
+            try { return value.Type == 31 ? Marshal.PtrToStringUni(value.Pointer) : null; }
+            finally { PropVariantClear(ref value); }
+        }
+        finally { Release(properties); }
+    }
+
     /// <summary>Read-only Windows shared-endpoint format; it is not an independent DAC measurement.</summary>
     internal static WasapiFormat? TryGetDeviceFormat(IMMDevice device)
     {

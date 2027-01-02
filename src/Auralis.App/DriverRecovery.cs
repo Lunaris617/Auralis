@@ -36,6 +36,7 @@ public sealed class DriverRecoveryClient(IDriverRecoveryProcessBackend? backend 
 {
     private readonly IDriverRecoveryProcessBackend _backend = backend ?? new DriverRecoveryProcessBackend();
     public static string ReceiptPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Auralis", "driver-receipt.json");
+    internal static string ChannelNamesPath => Path.Combine(Path.GetDirectoryName(ReceiptPath)!, "channel-names.json");
     public static string HelperPath => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "helper", "Auralis.DeviceSetup.exe"));
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -58,6 +59,29 @@ public sealed class DriverRecoveryClient(IDriverRecoveryProcessBackend? backend 
     public async Task<int> RestartAsync() => (await _backend.RunAsync(CreateCommand("restart-driver", elevated: true))).ExitCode;
 
     public async Task<int> RestartWithCustomHooksAsync() => (await _backend.RunAsync(CreateHookCommand())).ExitCode;
+
+    internal async Task<bool> HasPendingChannelNamesAsync()
+    {
+        // Older and application-only installations have no name journal and need no extra process.
+        if (!_backend.FileExists(ReceiptPath) || !_backend.FileExists(ChannelNamesPath)) return false;
+        var result = await _backend.RunAsync(CreateCommand("channel-names-status", elevated: false));
+        try
+        {
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            if (result.ExitCode == 0 && document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("pending", out var pending) &&
+                pending.ValueKind is JsonValueKind.True or JsonValueKind.False) return pending.GetBoolean();
+        }
+        catch (JsonException) { /* Report a failed journal read instead of assuming that names are safe. */ }
+        throw new InvalidOperationException($"读取待恢复通道名称失败（退出码 {result.ExitCode}）。{result.StandardError.Trim()}");
+    }
+
+    internal async Task<int> RestoreChannelNamesAsync()
+    {
+        if (!_backend.FileExists(ReceiptPath) || !_backend.FileExists(HelperPath))
+            throw new InvalidOperationException("缺少已安装的驱动助手或回执，请更新安装。");
+        return (await _backend.RunAsync(CreateCommand("restore-channel-names", elevated: true))).ExitCode;
+    }
 
     internal async Task<int> RenameChannelsAsync(string encodedNames, bool customHooks)
     {

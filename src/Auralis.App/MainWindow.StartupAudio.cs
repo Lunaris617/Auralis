@@ -12,9 +12,9 @@ public sealed partial class MainWindow
     private int _startupAvailableEndpoints;
 
     private int CountVirtualEndpoints() => _devices
-        .Where(device => VirtualDeviceNaming.TryParse(device.Name, out var role, out _) &&
+        .Where(device => VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out _) &&
             device.IsCapture == (role == VirtualDeviceRole.Bus))
-        .Select(device => { VirtualDeviceNaming.TryParse(device.Name, out var role, out int index); return (role, index); })
+        .Select(device => { VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out int index); return (role, index); })
         .Distinct().Count();
 
     private async Task CompleteLoginAudioStartupAsync()

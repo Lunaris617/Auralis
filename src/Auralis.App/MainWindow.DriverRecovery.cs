@@ -95,6 +95,8 @@ public sealed partial class MainWindow
                 }
                 if (ready)
                 {
+                    if (status is not null && !await RestorePendingChannelNamesAsync()) { ready = false; return; }
+                    if (_closing) return;
                     _driverRecoveryBlocked = false; _driverRetryButton.Visibility = Visibility.Collapsed;
                     RefreshDevices(allowWhileBusy: true); RebuildMixer();
                 }
@@ -113,6 +115,48 @@ public sealed partial class MainWindow
         if (!ready || _closing) return;
         if (restart) await ExecuteAudioTransitionAsync(() => Task.CompletedTask);
         else await StartEngineWithoutDriverRecoveryAsync();
+    }
+
+    private async Task<bool> RestorePendingChannelNamesAsync()
+    {
+        try
+        {
+            if (!await _driverRecoveryClient.HasPendingChannelNamesAsync()) return true;
+            if (_closing) return false;
+            _status.Text = "正在恢复 Windows 通道名称…";
+            int code = await _driverRecoveryClient.RestoreChannelNamesAsync();
+            if (_closing) return false;
+            var status = await _driverRecoveryClient.ReadStatusAsync();
+            if (status is { RebootRequired: true })
+            {
+                ShowDriverRecoveryFailure(status, "通道名称已保留，重新启动 Windows 后可继续恢复。");
+                return false;
+            }
+            if (code != 0 || status is not { Ready: true, RebootRequired: false })
+                throw new InvalidOperationException($"恢复通道名称未完成（安装助手退出码 {code}）。" + status?.DescribeFailure());
+            if (await _driverRecoveryClient.HasPendingChannelNamesAsync())
+                throw new InvalidOperationException("仍有待恢复的通道名称，请检查设备后重试。");
+            return true;
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            ShowChannelNameRecoveryFailure("已取消通道名称恢复授权（Windows 1223），名称记录已保留。点击“重试加载驱动”可继续。");
+        }
+        catch (Exception error)
+        {
+            ShowChannelNameRecoveryFailure("通道名称记录已保留。" + error.Message + " 点击“重试加载驱动”可继续。");
+        }
+        return false;
+    }
+
+    private void ShowChannelNameRecoveryFailure(string reason)
+    {
+        _driverRecoveryBlocked = true;
+        _engineRequested = false;
+        _driverRetryButton.Visibility = Visibility.Visible;
+        _status.Text = "通道名称尚未恢复";
+        _status.Foreground = Amber;
+        ShowNotice(reason, true);
     }
 
     private void ShowDriverRecoveryFailure(DriverRecoveryStatus? status, string? reason = null)

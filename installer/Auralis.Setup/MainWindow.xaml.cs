@@ -73,7 +73,7 @@ public partial class MainWindow : Window
             CertificateHashText.Text = info.DriverCertificateSha256 ?? "安装包未提供证书指纹";
             CertificateHashText.ToolTip = CertificateHashText.Text;
         }
-        if (_existingInstallation is not null && !info.AppOnly) DriverSummaryDetail.Text = "更新原有设备；增加上限时创建新通道";
+        if (_existingInstallation is not null && !info.AppOnly) DriverSummaryDetail.Text = "保留原有设备；更新后统一重载并核对通道名称";
         if (_pendingRecovery is null && !info.AppOnly)
         {
             if (!string.IsNullOrWhiteSpace(info.BeforeInstall))

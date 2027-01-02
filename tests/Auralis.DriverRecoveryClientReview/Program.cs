@@ -25,6 +25,39 @@ internal static class Program
             Check(hooked.ArgumentList[^3].EndsWith("Recover-Driver.ps1") &&
                 hooked.ArgumentList.TakeLast(2).SequenceEqual(["-ChannelNames", "YWI="]) && hooked.Verb == "runas" && names.Calls.Count == 2,
                 "Custom rename uses the existing preflight/restart/after script exactly once");
+            var journal = new FakeBackend { NamesExist = false };
+            var journalClient = new DriverRecoveryClient(journal);
+            Check(!await journalClient.HasPendingChannelNamesAsync() && journal.Calls.Count == 0,
+                "An installation without a name journal skips the extra status process and elevation");
+            journal.NamesExist = true;
+            journal.Result = new(0, "{\"pending\":false}");
+            Check(!await journalClient.HasPendingChannelNamesAsync(), "A completed name journal does not request restore");
+            var journalQuery = journal.Calls.Single();
+            Check(journalQuery.ArgumentList.SequenceEqual(["channel-names-status", "--receipt", DriverRecoveryClient.ReceiptPath]) &&
+                !journalQuery.UseShellExecute && journalQuery.RedirectStandardOutput,
+                "Pending-name status is read-only and constrained to the installed receipt");
+            journal.Result = new(0, "{\"pending\":true}");
+            Check(await journalClient.HasPendingChannelNamesAsync(), "A deferred restore survives until a later startup status check");
+            foreach (var invalid in new[] { new DriverRecoveryProcessResult(0, "{}"), new(0, "{\"pending\":\"false\"}"),
+                new(0, "null"), new(0, "malformed"), new(1, "{\"pending\":false}", "journal fixture") })
+            {
+                journal.Result = invalid;
+                await Reject<InvalidOperationException>(() => journalClient.HasPendingChannelNamesAsync());
+            }
+            Check(true, "Malformed or unsuccessful journal status cannot discard a pending restore");
+            journal.Result = new(0);
+            Check(await journalClient.RestoreChannelNamesAsync() == 0, "Name restore retains the installed helper exit code");
+            var restore = journal.Calls.Last();
+            Check(restore.ArgumentList.SequenceEqual(["restore-channel-names", "--receipt", DriverRecoveryClient.ReceiptPath]) &&
+                restore.UseShellExecute && restore.Verb == "runas" && !restore.RedirectStandardOutput &&
+                restore.WindowStyle == ProcessWindowStyle.Hidden,
+                "Name restore uses one fixed elevated command without custom hooks or another driver reload");
+            journal.ReceiptExists = false;
+            int journalCalls = journal.Calls.Count;
+            Check(!await journalClient.HasPendingChannelNamesAsync() && journal.Calls.Count == journalCalls,
+                "An app-only installation never queries a leftover name journal");
+            await Reject<InvalidOperationException>(() => journalClient.RestoreChannelNamesAsync());
+            Check(journal.Calls.Count == journalCalls, "A missing receipt prevents name restore before any process launch");
             var backend = new FakeBackend { ReceiptExists = false };
             var client = new DriverRecoveryClient(backend);
             Check(await client.ReadStatusAsync() is null && backend.Calls.Count == 0, "An app-only installation with no receipt performs no process operation or UAC");
@@ -87,12 +120,12 @@ internal static class Program
     private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
     private sealed class FakeBackend : IDriverRecoveryProcessBackend
     {
-        internal bool ReceiptExists = true;
+        internal bool ReceiptExists = true, NamesExist;
         internal DriverRecoveryProcessResult Result = new(0);
         internal Exception? Error;
         internal readonly List<ProcessStartInfo> Calls = [];
         internal readonly List<string> Files = [];
-        public bool FileExists(string path) { Files.Add(path); return ReceiptExists; }
+        public bool FileExists(string path) { Files.Add(path); return path == DriverRecoveryClient.ChannelNamesPath ? NamesExist : ReceiptExists; }
         public Task<DriverRecoveryProcessResult> RunAsync(ProcessStartInfo startInfo) { Calls.Add(startInfo); return Error is null ? Task.FromResult(Result) : Task.FromException<DriverRecoveryProcessResult>(Error); }
     }
 }

@@ -70,6 +70,19 @@ function Invoke-AuralisDeviceInstall([string]$FilePath, [string[]]$Arguments) {
         if ($script:helperMode -cne 'keep-journal') { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $script:journalPath -Force }
         return [pscustomobject]@{ Output = '{"completed":true}'; Diagnostics = ''; ExitCode = 0 }
     }
+    if ($Arguments[0] -ceq 'driver-status') {
+        $current=Read-Json $script:receiptPath
+        $ready=$script:helperMode -ne 'not-ready'
+        $devices=@($current.devices | ForEach-Object {[ordered]@{instanceId=$_.instanceId;present=$true;started=$ready;problemCode=0;error=$null}})
+        return [pscustomobject]@{Output=([ordered]@{allStarted=$ready;rebootRequired=$false;devices=$devices} | ConvertTo-Json -Depth 6);Diagnostics='';ExitCode=0}
+    }
+    if ($Arguments[0] -ceq 'restore-channel-names') {
+        if ($script:helperMode -ceq 'names-failure') { throw 'Injected endpoint name restore failure' }
+        $names=Read-Json (Join-Path $script:data 'channel-names.json')
+        $names.pending=$false
+        Json (Join-Path $script:data 'channel-names.json') $names
+        return [pscustomobject]@{Output='{"pending":false,"restored":1,"observed":6,"rebootRequired":false}';Diagnostics='';ExitCode=0}
+    }
     if ($Arguments[0] -cne 'recover-update') { throw ('Unexpected real-driver operation in fixture: ' + $Arguments[0]) }
     if ($script:helperMode -cne 'keep-journal') {
         $receipt = Read-Json (Join-Path $script:recovery 'driver-receipt.json')
@@ -368,6 +381,32 @@ Recover 'cleanup-committed'
 Record 'pending fallback trust prevents committed cleanup' ($script:errorText.Contains('Certificate recovery remains pending') -and $script:driverCalls.Count -eq 0 -and $script:trustRemovals -eq 0) $script:errorText
 Record 'pending fallback cleanup refusal preserves all records' ((Tree $script:target) -ceq $beforeTarget -and (Tree $script:data) -ceq $beforeData -and (Test-Path -LiteralPath $script:backup) -and (Test-Path -LiteralPath $script:recovery))
 Check-Profile
+
+
+foreach ($scenario in @('unchanged-driver-interruption','name-restore-interruption','name-restore-after-reboot','driver-not-ready-interruption')) {
+    New-Fixture $scenario $false
+    $actual=Read-Json $script:receiptPath
+    $actual.rebootRequired=($scenario -eq 'name-restore-after-reboot')
+    Json $script:receiptPath $actual
+    Json (Join-Path $script:data 'channel-names.json') ([ordered]@{pending=$true;name='Windows user custom name';role='bus';index=3})
+    $transaction=Read-Json $script:transactionPath
+    $transaction | Add-Member -NotePropertyName driverUpdateRequired -NotePropertyValue $false
+    Json $script:transactionPath $transaction
+    if ($scenario -eq 'name-restore-interruption') { $script:helperMode='names-failure' }
+    if ($scenario -eq 'driver-not-ready-interruption') { $script:helperMode='not-ready' }
+    Recover 'recover-driver'
+    if ($scenario -in @('name-restore-interruption','driver-not-ready-interruption')) {
+        Record 'failed name or device recovery stays visible and retains pending state' ([bool]$script:errorText -and (Read-Json (Join-Path $script:data 'channel-names.json')).pending) $script:errorText
+        Record 'name failure retains old and new packages and transaction' ((Test-Path -LiteralPath $script:transactionPath) -and (Test-Path -LiteralPath $script:backup) -and (Test-Path -LiteralPath $script:target))
+        $script:helperMode='success'; Recover 'recover-driver'
+    }
+    Record 'interrupted unchanged-driver update can restore old application' (!$script:errorText -and (Tree (Join-Path $script:target 'app')) -ceq $script:oldApp) $script:errorText
+    Record 'interruption never rebinds or reloads an unchanged driver again' (@($script:driverCalls | Where-Object {$_.arguments[0] -in @('update','recover-update','reload-driver','complete-update')}).Count -eq 0)
+    $names=Read-Json (Join-Path $script:data 'channel-names.json')
+    Record 'captured names survive recovery and wait only if restart required' ($names.name -ceq 'Windows user custom name' -and $names.pending -eq ($scenario -eq 'name-restore-after-reboot'))
+    Record 'outer transaction removed after verified recovery' (!(Test-Path -LiteralPath $script:transactionPath) -and !(Test-Path -LiteralPath $script:recovery))
+    Check-Profile
+}
 
 $report = [ordered]@{
     mode = 'production-pending-recovery-real-NTFS-independent-sandbox'

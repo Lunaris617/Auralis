@@ -14,7 +14,7 @@ internal static class Program
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
     };
 
-    private const string CommandHelp = Usage + " | rename-channels --receipt <absolute path> --names <base64>";
+    private const string CommandHelp = Usage + " | rename-channels --receipt <absolute path> --names <base64> | capture-channel-names --receipt <path> | restore-channel-names --receipt <path> | channel-names-status --receipt <path> | reload-driver --receipt <path>";
 
     private static int Main(string[] args)
     {
@@ -26,7 +26,7 @@ internal static class Program
             Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)) { AutoFlush = true });
             if (args.Length == 0) throw new ArgumentException(CommandHelp);
             var options = ParseOptions(args.Skip(1).ToArray());
-            using var operationLock = args[0] is "install" or "remove" or "update" or "recover-update" or "complete-update" or "restart-driver" or "rename-channels"
+            using var operationLock = args[0] is "install" or "remove" or "update" or "recover-update" or "complete-update" or "restart-driver" or "rename-channels" or "capture-channel-names" or "restore-channel-names" or "reload-driver"
                 ? AcquireOperationLock() : null;
             switch (args[0])
             {
@@ -91,9 +91,44 @@ internal static class Program
                     var receiptPath = RequiredPath(options, "--receipt");
                     RefusePendingUpdate(receiptPath);
                     using (var manager = new DeviceManager())
-                        ChannelRename.Apply(ReadReceipt(receiptPath), Auralis.Core.ChannelEdit.Decode(options["--names"]),
+                    {
+                        var renameReceipt = ReadReceipt(receiptPath);
+                        var edits = Auralis.Core.ChannelEdit.Decode(options["--names"]);
+                        ChannelRename.Apply(renameReceipt, edits,
                             new NativeDriverLifecycleBackend(manager), Auralis.Core.WindowsChannelLabels.Read, Auralis.Core.WindowsChannelLabels.Write);
+                        new ChannelNamePreservation(receiptPath).RecordSuccessfulEdits(renameReceipt, edits, Auralis.Core.WindowsChannelLabels.Read);
+                    }
                     return 0;
+                case "channel-names-status":
+                    RequireOnly(options, "--receipt");
+                    var statusReceipt = RequiredPath(options, "--receipt");
+                    _ = ReadReceipt(statusReceipt);
+                    WriteJson(new { pending = new ChannelNamePreservation(statusReceipt).Pending });
+                    return 0;
+                case "capture-channel-names":
+                case "restore-channel-names":
+                    RequireOnly(options, "--receipt");
+                    RequireAdministrator();
+                    var namesReceiptPath = RequiredPath(options, "--receipt");
+                    var namesReceipt = ReadReceipt(namesReceiptPath);
+                    AssertMaintenanceAllowed(namesReceiptPath, namesReceipt);
+                    using (var manager = new DeviceManager())
+                    {
+                        var lifecycle = new NativeDriverLifecycleBackend(manager);
+                        var names = new ChannelNamePreservation(namesReceiptPath);
+                        if (args[0] == "capture-channel-names")
+                        {
+                            var captureStatus = DriverLifecycle.Read(namesReceipt, lifecycle);
+                            bool complete = captureStatus.AllStarted && !captureStatus.RebootRequired && captureStatus.Devices.All(x => x.Present && x.Started && x.ProblemCode == 0 && string.IsNullOrEmpty(x.Error));
+                            WriteJson(names.Capture(namesReceipt, Auralis.Core.WindowsChannelLabels.Read, complete));
+                        }
+                        else WriteJson(names.Restore(namesReceipt, lifecycle, Auralis.Core.WindowsChannelLabels.Read, Auralis.Core.WindowsChannelLabels.Write));
+                    }
+                    return 0;
+                case "reload-driver":
+                    RequireOnly(options, "--receipt");
+                    RequireAdministrator();
+                    return ReloadDriver(RequiredPath(options, "--receipt"));
                 case "driver-status":
                     RequireOnly(options, "--receipt");
                     return DriverStatus(RequiredPath(options, "--receipt"), restart: false);
@@ -121,6 +156,42 @@ internal static class Program
         var status = restart ? DriverLifecycle.Restart(receipt, backend) : DriverLifecycle.Read(receipt, backend);
         WriteJson(status);
         return !restart || status.AllStarted ? 0 : 1;
+    }
+
+    internal static void AssertMaintenanceJournal(DeviceReceipt receipt, DeviceUpdateRecovery recovery)
+    {
+        DeviceUpdateTransaction.ValidateRecovery(recovery);
+        if (recovery.State != "bound" || !ReceiptEquals(receipt, recovery.TargetReceipt))
+            throw new InvalidOperationException("Finish or recover the driver update before channel maintenance.");
+    }
+
+    private static void AssertMaintenanceAllowed(string receiptPath, DeviceReceipt receipt)
+    {
+        if (receipt.TransactionState != "complete") throw new InvalidOperationException("Finish the Auralis installation before channel maintenance.");
+        if (File.Exists(RecoveryPath(receiptPath))) AssertMaintenanceJournal(receipt, ReadRecovery(receiptPath));
+    }
+
+    private static int ReloadDriver(string receiptPath)
+    {
+        var receipt = ReadReceipt(receiptPath);
+        AssertMaintenanceAllowed(receiptPath, receipt);
+        using var manager = new DeviceManager();
+        var status = DriverLifecycle.Reload(receipt, new NativeDriverLifecycleBackend(manager));
+        if (status.RebootRequired && !receipt.RebootRequired)
+        {
+            receipt.RebootRequired = true;
+            // Keep the update's exact target receipt and its sticky reboot state in agreement.
+            if (File.Exists(RecoveryPath(receiptPath)))
+            {
+                var recovery = ReadRecovery(receiptPath);
+                recovery.RebootRequired = true;
+                recovery.TargetReceipt.RebootRequired = true;
+                SaveReceipt(RecoveryPath(receiptPath), recovery, overwrite: true);
+            }
+            SaveReceipt(receiptPath, receipt, overwrite: true);
+        }
+        WriteJson(status);
+        return status.RebootRequired || status.AllStarted ? 0 : 1;
     }
 
     private static void Install(Dictionary<string, string> options)
@@ -220,6 +291,8 @@ internal static class Program
             throw new InvalidDataException("Current device receipt no longer matches this update journal. Refusing recovery.");
         using var manager = new DeviceManager();
         var backend = new NativeDeviceUpdateBackend(manager, recovery.PreviousReceipt, recovery.TargetReceipt, recovering: true);
+        // Rebinding the previous package can reset names a second time after a failed final hook.
+        new ChannelNamePreservation(receiptPath).MarkPending();
         DeviceUpdateTransaction.Recover(recovery, backend, new FileDeviceUpdateJournal(receiptPath));
         WriteJson(new { recovered = true, rebootRequired = recovery.RebootRequired, retainedPreviousInstances = true });
     }

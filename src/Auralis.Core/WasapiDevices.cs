@@ -32,6 +32,8 @@ internal static class WasapiDevices
                         {
                             WasapiNative.Check(device.GetId(out var id), "读取设备 ID");
                             string name = WasapiNative.GetName(device);
+                            string? interfaceName = WasapiNative.TryGetInterfaceName(device);
+                            bool virtualEndpoint = VirtualDeviceNaming.TryParseEndpointIdentity(interfaceName, name, flow == 1, out _, out _);
                             int rate = 0, channels = 0;
                             IAudioClient? client = null;
                             IntPtr formatPointer = IntPtr.Zero;
@@ -52,7 +54,8 @@ internal static class WasapiDevices
                                 if (formatPointer != IntPtr.Zero) Marshal.FreeCoTaskMem(formatPointer);
                                 WasapiNative.Release(client);
                             }
-                            result.Add(new AudioDeviceInfo(id, name, flow == 1, VirtualDeviceNaming.TryParse(name, out _, out _), rate, channels, id == defaultId));
+                            result.Add(new AudioDeviceInfo(id, name, flow == 1, virtualEndpoint, rate, channels, id == defaultId)
+                            { InterfaceName = virtualEndpoint ? interfaceName : null });
                         }
                         finally { WasapiNative.Release(device); }
                     }

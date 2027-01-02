@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         var choices = new List<DeviceOption> { new(null, $"自动 / {VirtualLabel(VirtualDeviceNaming.GetInputName(automaticInput))}"), new("external", "播放器输入") };
         // Each strip already receives its virtual input through the automatic source.
         // Only physical capture devices belong in the alternate source picker.
-        choices.AddRange(_devices.Where(device => device.IsCapture && !device.IsVirtual && !VirtualDeviceNaming.TryParse(device.Name, out _, out _)).Select(device => new DeviceOption(device.Id, device.Name)));
+        choices.AddRange(_devices.Where(device => device.IsCapture && !device.IsVirtual && !VirtualDeviceNaming.TryParse(device.IdentityName, out _, out _)).Select(device => new DeviceOption(device.Id, device.Name)));
         AddMissingChoice(choices, input.DeviceId);
         return choices;
     }
@@ -82,7 +82,7 @@ public sealed partial class MainWindow
             try
             {
                 var device = _devices.FirstOrDefault(device => device.Id == option.Id);
-                if (device is not null && VirtualDeviceNaming.TryParse(device.Name, out var role, out int number) && role == VirtualDeviceRole.Bus)
+                if (device is not null && VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out int number) && role == VirtualDeviceRole.Bus)
                     OutputBusAddressing.AssignAddress(_configuration, bus, $"B{number}");
                 bus.DeviceId = option.Id;
                 if (OutputBusAddressing.IsVirtual(_configuration, bus) || option.Id == "external") { bus.Exclusive = false; exclusive.IsChecked = false; }

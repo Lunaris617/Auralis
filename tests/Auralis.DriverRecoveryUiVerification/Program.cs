@@ -86,12 +86,54 @@ internal static class Program
             var missing = new Backend(); missing.Statuses.Enqueue(new(false, false, [new(@"ROOT\AURALIS\0001", false, false, 0, 0, "设备已删除")]));
             Set(window, "_driverRecoveryClient", new DriverRecoveryClient(missing)); Run(Recovery(window));
             Check(missing.Restarts == 0 && notice.Text.Contains("设备不存在，请重新安装"), "Missing receipt-owned devices are reported directly without trying to create or reload them");
+            var noJournal = new Backend();
+            Set(window, "_driverRecoveryClient", new DriverRecoveryClient(noJournal));
+            Check(Run((Task<bool>)Call(window, "RestorePendingChannelNamesAsync")!) && noJournal.Commands.Count == 0,
+                "Startup with no saved names performs no extra helper process or elevation");
+            var completedNames = new Backend { HasNameState = true };
+            Set(window, "_driverRecoveryClient", new DriverRecoveryClient(completedNames));
+            Check(Run((Task<bool>)Call(window, "RestorePendingChannelNamesAsync")!) && completedNames.NameQueries == 1 && completedNames.NameRestores == 0,
+                "A completed name record is checked without an elevated restore or driver reload");
+            var pendingNames = new Backend { HasNameState = true, PendingNames = true };
+            pendingNames.Statuses.Enqueue(Status(0));
+            Set(window, "_driverRecoveryClient", new DriverRecoveryClient(pendingNames));
+            Check(Run((Task<bool>)Call(window, "RestorePendingChannelNamesAsync")!) && pendingNames.NameRestores == 1 &&
+                pendingNames.Queries == 1 && pendingNames.NameQueries == 2 && pendingNames.Restarts == 0,
+                "First ready startup restores deferred names once then verifies driver and journal without reloading");
+            Check(Run((Task<bool>)Call(window, "RestorePendingChannelNamesAsync")!) && pendingNames.NameRestores == 1,
+                "A subsequent check cannot repeat a completed elevated name restore");
+            var pendingFailure = new Backend { HasNameState = true, PendingNames = true, NameRestoreExitCode = 1 };
+            pendingFailure.Statuses.Enqueue(Status(0)); pendingFailure.Statuses.Enqueue(Status(0));
+            Set(window, "_driverRecoveryClient", new DriverRecoveryClient(pendingFailure));
+            Run(Recovery(window));
+            Check(pendingFailure.NameRestores == 1 && pendingFailure.Queries == 2 &&
+                pendingFailure.PendingNames && (bool)Field(window, "_driverRecoveryBlocked")! &&
+                retry.Visibility == Visibility.Visible && notice.Text.Contains("退出码 1"),
+                "A failed name restore keeps the record, blocks false success, and exposes manual retry without a loop");
+            var stalePending = new Backend { HasNameState = true, PendingNames = true, PendingAfterRestore = true };
+            stalePending.Statuses.Enqueue(Status(0));
+            Set(window, "_driverRecoveryClient", new DriverRecoveryClient(stalePending));
+            Check(!Run((Task<bool>)Call(window, "RestorePendingChannelNamesAsync")!) && stalePending.NameRestores == 1 &&
+                notice.Text.Contains("仍有待恢复"),
+                "A helper zero exit cannot hide names that still require recovery");
+            var cancelledNames = new Backend { HasNameState = true, PendingNames = true, CancelNameElevation = true };
+            Set(window, "_driverRecoveryClient", new DriverRecoveryClient(cancelledNames));
+            Check(!Run((Task<bool>)Call(window, "RestorePendingChannelNamesAsync")!) && cancelledNames.NameRestores == 1 &&
+                cancelledNames.PendingNames && notice.Text.Contains("1223") && status.Text == "通道名称尚未恢复",
+                "Cancelled name authorization remains recoverable and does not start an automatic retry");
+            var rebootNames = new Backend { HasNameState = true, PendingNames = true, NameRestoreExitCode = 1 };
+            rebootNames.Statuses.Enqueue(Status(14) with { RebootRequired = true });
+            Set(window, "_driverRecoveryClient", new DriverRecoveryClient(rebootNames));
+            Check(!Run((Task<bool>)Call(window, "RestorePendingChannelNamesAsync")!) && rebootNames.NameRestores == 1 &&
+                rebootNames.Restarts == 0 && notice.Text.Contains("重新启动 Windows"),
+                "A new reboot requirement stops online name recovery and preserves the next-start path");
+            Set(window, "_driverRecoveryBlocked", false);
             var untouched = new Backend(); Set(window, "_driverRecoveryClient", new DriverRecoveryClient(untouched));
             Run((Task)Call(window, "StartEngineWithDriverRecoveryAsync", false)!);
             Set(window, "_softwareEngineSmokeTesting", true); Set(window, "_driverRecoveryBlocked", true);
             Run((Task)Call(window, "StartEngineWithDriverRecoveryAsync", false)!); Set(window, "_softwareEngineSmokeTesting", false);
             Check(untouched.Commands.Count == 0, "Both UI smoke and software-engine smoke skip every real driver status or elevation process");
-            var startFailure = new Backend(); startFailure.Statuses.Enqueue(Status(0)); Set(window, "_driverRecoveryClient", new DriverRecoveryClient(startFailure));
+            var startFailure = new Backend { HasNameState = true, PendingNames = true }; startFailure.Statuses.Enqueue(Status(0)); startFailure.Statuses.Enqueue(Status(0)); Set(window, "_driverRecoveryClient", new DriverRecoveryClient(startFailure));
             var safeConfiguration = (MixerConfiguration)Field(window, "_configuration")!;
             foreach (var input in safeConfiguration.Inputs) input.DeviceId = "external";
             foreach (var output in safeConfiguration.Outputs) output.DeviceId = "external"; safeConfiguration.Network.Enabled = false;
@@ -105,7 +147,7 @@ internal static class Program
                 var end = DateTime.UtcNow.AddSeconds(5);
                 while (Field(window, "_driverRecoveryFlow") is Task { IsCompleted: false } && DateTime.UtcNow < end) Run(Task.Delay(10));
                 Run(Task.Delay(30));
-                Check(startFailure.Queries == 1 && startFailure.Restarts == 0 && notice.Text.Contains("Injected endpoint initialization failure") && !unhandled, "A retry-button click with a healthy driver reports a later engine initialization failure without an unhandled async event exception");
+                Check(startFailure.Queries == 2 && startFailure.Restarts == 0 && startFailure.NameRestores == 1 && startFailure.NameQueries == 2 && notice.Text.Contains("Injected endpoint initialization failure") && !unhandled, "A retry-button click restores pending names before a later engine initialization failure without an unhandled event or extra driver restart");
             }
             finally { engine.ConfigurationValidating -= RejectSoftwareStart; Dispatcher.CurrentDispatcher.UnhandledException -= OnUnhandled; Set(window, "_softwareEngineSmokeTesting", false); }
             Check(!((AudioEngine)Field(window, "_engine")!).GetStatus().IsRunning, "All driver recovery acceptance paths leave real audio endpoints unopened");
@@ -129,11 +171,19 @@ internal static class Program
     private static Rect Bounds(FrameworkElement item, FrameworkElement root) => new(item.TranslatePoint(new Point(), root), new Size(item.ActualWidth, item.ActualHeight));
     private sealed class Backend : IDriverRecoveryProcessBackend
     {
-        public bool HasReceipt = true, CancelElevation; public int Restarts, Queries; public List<ProcessStartInfo> Commands = []; public Queue<DriverRecoveryStatus> Statuses = [];
-        public bool FileExists(string path) => HasReceipt;
+        public bool HasReceipt = true, CancelElevation, HasNameState, PendingNames, PendingAfterRestore, CancelNameElevation; public int Restarts, Queries, NameQueries, NameRestores, NameRestoreExitCode; public List<ProcessStartInfo> Commands = []; public Queue<DriverRecoveryStatus> Statuses = [];
+        public bool FileExists(string path) => Path.GetFileName(path) == "channel-names.json" ? HasNameState : HasReceipt;
         public async Task<DriverRecoveryProcessResult> RunAsync(ProcessStartInfo info)
         {
             Commands.Add(info); await Task.Yield();
+            if (info.ArgumentList[0] == "channel-names-status") { NameQueries++; return new(0, JsonSerializer.Serialize(new { pending = PendingNames })); }
+            if (info.ArgumentList[0] == "restore-channel-names")
+            {
+                NameRestores++;
+                if (CancelNameElevation) throw new Win32Exception(1223);
+                if (NameRestoreExitCode == 0) PendingNames = PendingAfterRestore;
+                return new(NameRestoreExitCode);
+            }
             if (info.ArgumentList[0] == "restart-driver") { Restarts++; if (CancelElevation) throw new Win32Exception(1223); return new(1); }
             Queries++; var status = Statuses.Dequeue(); return new(status.Ready ? 0 : 1, JsonSerializer.Serialize(status, JsonOptions));
         }

@@ -123,8 +123,8 @@ $mode
 $(if ($isSelfContained) { 'Includes the .NET 10 runtime; no separate runtime installation is required.' } else { 'Requires .NET 10 Desktop Runtime (x64).' })
 Run Setup.cmd to choose 1-10 virtual inputs and 1-10 output buses (default 3 each).
 An existing installation updates in place at its original path, preserving per-user scenes and settings.
-Keep or increase the existing channel limits when updating. The installer normally exits the old Auralis app before replacing files.
-Existing virtual devices are updated in place; only newly selected channels create additional device instances.
+Keep the existing channel counts or confirm a change, including a decrease. The installer normally exits the old Auralis app before replacing files.
+Healthy devices with an unchanged driver package and counts skip rebinding. In-place updates reload Auralis devices once unless Windows requires a reboot; Windows channel names are preserved by role and number.
 If an update fails, setup restores the previous app and records the actual driver recovery result. Do not delete any retained recovery folders.
 Full setup requires administrator approval and a trusted signed driver.
 App-only setup stores channel limits but creates no virtual audio devices.

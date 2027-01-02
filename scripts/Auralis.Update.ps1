@@ -333,6 +333,12 @@ function Invoke-AuralisPendingUpdateRecovery {
         $rebootRequired = [bool]$actualReceipt.rebootRequired
         Write-AuralisUpdateJson $restoredReceiptPath $actualReceipt
     } elseif (Test-Path -LiteralPath $receiptPath) { throw 'An app-only recovery has an unexpected driver receipt. Existing devices and records were preserved.' }
+    if (!$old.appOnly -and !$rebootRequired -and (Test-Path -LiteralPath (Join-Path $DataPath 'channel-names.json') -PathType Leaf)) {
+        $nameState = Get-AuralisUpdateDriverState $HelperPath $receiptPath
+        $rebootRequired = [bool]$nameState.rebootRequired
+        if (!$rebootRequired -and $nameState.ready) { Restore-AuralisUpdateChannelNames $HelperPath $receiptPath }
+        elseif (!$rebootRequired) { throw 'The restored driver is not ready. Saved channel names and update recovery records were retained; retry driver recovery after checking Windows Device Manager.' }
+    }
     $transaction.state = 'driver-restored'; Write-AuralisUpdateJson $pending.TransactionPath $transaction
     $fallbackTrustPath = Join-Path $DataPath 'test-certificate-trust.update-recovery.json'
     $deltas = @(); $deltaPaths = @()
@@ -384,6 +390,39 @@ function Invoke-AuralisPendingUpdateRecovery {
     if ($manifest.rebootRequired) { Write-Output 'AURALIS_PROGRESS|restart-required|Windows requires a restart to finish the recovered driver configuration.' }
     Write-Output 'AURALIS_PROGRESS|complete|The previous application and installation records were restored. User scenes and settings were preserved.'
 }
+# Driver status is compared with the complete owned receipt before any reload.
+function Get-AuralisUpdateDriverState([string]$HelperPath, [string]$ReceiptPath) {
+    $receipt = Get-Content -LiteralPath $ReceiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $expected = @($receipt.devices | ForEach-Object { [string]$_.instanceId })
+    if ($expected.Count -ne ([int]$receipt.inputCount + [int]$receipt.outputCount) -or @($expected | Select-Object -Unique).Count -ne $expected.Count) { throw 'Invalid owned driver device list.' }
+    $result = Invoke-AuralisDeviceInstall $HelperPath @('driver-status', '--receipt', $ReceiptPath)
+    $state = $result.Output | ConvertFrom-Json
+    if ($state.rebootRequired -isnot [bool] -or $state.allStarted -isnot [bool]) { throw 'Invalid driver status.' }
+    $devices = @($state.devices)
+    $actual = @($devices | ForEach-Object { [string]$_.instanceId })
+    if ($actual.Count -ne $expected.Count -or @($actual | Select-Object -Unique).Count -ne $actual.Count -or @($actual | Where-Object { $expected -notcontains $_ }).Count) { throw 'Driver status does not match every owned device.' }
+    $failed = @($devices | Where-Object { $_.present -ne $true -or $_.started -ne $true -or $_.problemCode -ne 0 -or $_.error })
+    $state | Add-Member -NotePropertyName ready -NotePropertyValue ([bool]($state.allStarted -and !$failed.Count)) -Force
+    return $state
+}
+function Wait-AuralisUpdateDriverReady([string]$HelperPath, [string]$ReceiptPath) {
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        if ($attempt) { Start-Sleep -Milliseconds 500 }
+        $state = Get-AuralisUpdateDriverState $HelperPath $ReceiptPath
+        if ($state.rebootRequired -or $state.ready) { return $state }
+    }
+    $details = @($state.devices | Where-Object { $_.present -ne $true -or $_.started -ne $true -or $_.problemCode -ne 0 -or $_.error } | ForEach-Object { "$($_.instanceId) Code $($_.problemCode) $($_.error)" }) -join ', '
+    throw "Auralis devices did not become ready. $details Names remain saved in channel-names.json; retry the installer or driver recovery after checking Windows Device Manager."
+}
+function Restore-AuralisUpdateChannelNames([string]$HelperPath, [string]$ReceiptPath) {
+    $namesPath = Join-Path ([IO.Path]::GetDirectoryName($ReceiptPath)) 'channel-names.json'
+    Assert-NoReparsePath $namesPath
+    if (!(Test-Path -LiteralPath $namesPath -PathType Leaf)) { return }
+    $result = Invoke-AuralisDeviceInstall $HelperPath @('restore-channel-names', '--receipt', $ReceiptPath)
+    if ($result.Diagnostics) { Write-Output $result.Diagnostics }
+    $names = $result.Output | ConvertFrom-Json
+    if ($names.pending -isnot [bool] -or $names.pending -or $names.rebootRequired -ne $false) { throw 'Channel names remain pending. The saved names were retained; retry the installer or driver recovery after Windows is ready.' }
+}
 function Invoke-AuralisInPlaceUpdate {
     [CmdletBinding()]
     param([string]$InstallPath, [string]$PayloadRoot, [string]$DataPath, $PayloadMetadata, [int]$InputCount, [int]$OutputCount, [switch]$AppOnly, [switch]$TestSigned, [switch]$TrustTestCertificate, [switch]$NoShortcut, [switch]$ConfirmChannelChange, [int]$ExpectedInputCount, [int]$ExpectedOutputCount)
@@ -420,7 +459,7 @@ function Invoke-AuralisInPlaceUpdate {
     $trustPath = Join-Path $DataPath 'test-certificate-trust.json'
     $oldMoved = $false; $newMoved = $false; $driverSucceeded = $false; $driverAttempted = $false; $committed = $false; $dataTouched = $false
     $trustDelta = $null; $mergedTrust = $old.Trust; $createdShortcuts = New-Object 'System.Collections.Generic.List[string]'
-    $restoredDriverReceiptBytes = $null; $rollbackRebootRequired = $false
+    $restoredDriverReceiptBytes = $null; $rollbackRebootRequired = $false; $driverUpdateRequired = !$AppOnly
     $snapshots = [ordered]@{}
     try {
         Write-Output 'AURALIS_PROGRESS|copy|Preparing the new application without changing the existing installation.'
@@ -434,7 +473,15 @@ function Invoke-AuralisInPlaceUpdate {
         Write-AuralisUpdateJson (Join-Path $recovery 'uninstall-registration.json') $old.Registration
         Write-Output 'AURALIS_PROGRESS|upgrade-stop|Requesting a normal shutdown of the existing Auralis application.'
         $null = Stop-AuralisForUpgrade -InstallPath $InstallPath
-        $transaction = [ordered]@{ schemaVersion = 1; installationId = $old.Manifest.installationId; state = 'prepared'; installPath = $InstallPath; backupPath = $backup; stagingPath = $staging; recoveryPath = $recovery; version = $PayloadMetadata.version; startedAtUtc = [DateTime]::UtcNow.ToString('o') }
+        if (!$old.Manifest.appOnly) {
+            # Use the new helper against the old receipt so the first upgrade from
+            # 1.2.0 also captures names edited directly in Windows.
+            $newHelper = Join-Path $staging 'helper/Auralis.DeviceSetup.exe'
+            $null = Invoke-AuralisDeviceInstall $newHelper @('capture-channel-names', '--receipt', $receiptPath)
+            $beforeDriver = Get-AuralisUpdateDriverState $newHelper $receiptPath
+            $driverUpdateRequired = $channelChange -or !$beforeDriver.ready -or !(Test-AuralisRecoveryTreeEqual (Join-Path $InstallPath 'driver') (Join-Path $staging 'driver'))
+        }
+        $transaction = [ordered]@{ schemaVersion = 1; installationId = $old.Manifest.installationId; state = 'prepared'; installPath = $InstallPath; backupPath = $backup; stagingPath = $staging; recoveryPath = $recovery; version = $PayloadMetadata.version; driverUpdateRequired = [bool]$driverUpdateRequired; startedAtUtc = [DateTime]::UtcNow.ToString('o') }
         Write-AuralisUpdateJson $transactionPath $transaction
         Write-Output 'AURALIS_PROGRESS|upgrade-backup|Preserving the old application and installation records before replacement.'
         Move-Item -LiteralPath $InstallPath -Destination $backup; $oldMoved = $true
@@ -460,15 +507,45 @@ function Invoke-AuralisInPlaceUpdate {
                 $arguments += @('--test-signed', '--test-manifest', (Join-Path $InstallPath 'driver/test-signing.json'))
                 if (!$old.Manifest.appOnly) { $arguments += @('--previous-test-manifest', (Join-Path $backup 'driver/test-signing.json')) }
             }
-            Write-Output 'AURALIS_PROGRESS|upgrade-driver|Updating existing virtual devices and adding only the newly selected channels.'
+            $installedHelper = Join-Path $InstallPath 'helper/Auralis.DeviceSetup.exe'
             $hookRunner = Get-AuralisCustomRunner $InstallPath
             if ($hookRunner) { & $hookRunner -InstallPath $InstallPath -Phase before-install | Out-Host }
-            $driverAttempted = $true; $dataTouched = $true
-            $result = Invoke-AuralisDeviceInstall (Join-Path $InstallPath 'helper/Auralis.DeviceSetup.exe') $arguments
-            if ($result.Output) { Write-Output $result.Output }; if ($result.Diagnostics) { Write-Output $result.Diagnostics }
-            $driverSucceeded = $true
+            if ($driverUpdateRequired) {
+                Write-Output 'AURALIS_PROGRESS|upgrade-driver|Updating the selected owned virtual devices.'
+                $driverAttempted = $true; $dataTouched = $true
+                $result = Invoke-AuralisDeviceInstall $installedHelper $arguments
+                if ($result.Output) { Write-Output $result.Output }; if ($result.Diagnostics) { Write-Output $result.Diagnostics }
+                $driverSucceeded = $true
+            } else {
+                Write-Output 'AURALIS_PROGRESS|upgrade-driver|The signed driver package, channel counts and healthy devices are unchanged. Existing bindings were retained.'
+            }
             $driverReceipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            $rebootRequired = if ($hookRunner) { Complete-AuralisCustomInstall $InstallPath $hookRunner $receiptPath $driverReceipt } else { [bool]$driverReceipt.rebootRequired }
+            $state = Get-AuralisUpdateDriverState $installedHelper $receiptPath
+            $rebootRequired = [bool]($state.rebootRequired -or ($driverAttempted -and $driverReceipt.rebootRequired))
+            if (!$rebootRequired -and !$old.Manifest.appOnly) {
+                # One whole-installation reload shares this round's before/after
+                # commands. No command is invoked once per channel.
+                Write-Output 'AURALIS_PROGRESS|upgrade-reload|Reloading the owned Auralis virtual sound card once before reopening the application.'
+                $reload = Invoke-AuralisDeviceInstall $installedHelper @('reload-driver', '--receipt', $receiptPath)
+                $reloadState = $reload.Output | ConvertFrom-Json
+                if ($reloadState.rebootRequired -isnot [bool] -or $reloadState.allStarted -isnot [bool]) { throw 'Invalid driver reload status.' }
+                $rebootRequired = [bool]$reloadState.rebootRequired
+            }
+            if (!$rebootRequired) {
+                $state = Wait-AuralisUpdateDriverReady $installedHelper $receiptPath
+                $rebootRequired = [bool]$state.rebootRequired
+            }
+            if (!$rebootRequired) {
+                Restore-AuralisUpdateChannelNames $installedHelper $receiptPath
+                if ($hookRunner) {
+                    # An unchanged receipt may retain a historical reboot flag.
+                    # The current Windows status above governs this online round.
+                    $hookReceipt = $driverReceipt | ConvertTo-Json -Depth 16 | ConvertFrom-Json
+                    $hookReceipt.rebootRequired = $false
+                    $rebootRequired = Complete-AuralisCustomInstall $InstallPath $hookRunner $receiptPath $hookReceipt
+                }
+            }
+            $driverReceipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
         }
         foreach ($path in @($shortcuts)) { if (!(Test-Path -LiteralPath $path)) { $createdShortcuts.Add($path); New-AuralisUpdateShortcut $path $InstallPath } }
         $manifest = $old.Manifest | ConvertTo-Json -Depth 16 | ConvertFrom-Json
@@ -491,7 +568,7 @@ function Invoke-AuralisInPlaceUpdate {
         # complete-update removes its inner journal. Recovery can finish either
         # side of that interruption without mistaking a new receipt for the old one.
         $transaction.state = 'commit-ready'; Write-AuralisUpdateJson $transactionPath $transaction
-        if (!$AppOnly -and !$old.Manifest.appOnly) { $null = Invoke-AuralisDeviceInstall (Join-Path $InstallPath 'helper/Auralis.DeviceSetup.exe') @('complete-update', '--receipt', $receiptPath) }
+        if ($driverAttempted -and !$old.Manifest.appOnly) { $null = Invoke-AuralisDeviceInstall (Join-Path $InstallPath 'helper/Auralis.DeviceSetup.exe') @('complete-update', '--receipt', $receiptPath) }
         $committed = $true
         try { $transaction.state = 'committed'; Write-AuralisUpdateJson $transactionPath $transaction; Remove-Item -LiteralPath $transactionPath -Force } catch { Write-Warning ("The update completed; cleanup could not remove {0}: {1}. Recovery backups were retained at {2} and {3}." -f $transactionPath, $_.Exception.Message, $backup, $recovery) }
         if (!(Test-Path -LiteralPath $transactionPath)) { foreach ($owned in @(@($backup, 'Auralis.UpdateBackup-'), @($recovery, 'Auralis.UpdateRecovery-'))) { try { Remove-AuralisUpdateDirectory $owned[0] $parent $owned[1] } catch { Write-Warning ("The update completed; an old backup was retained at {0}: {1}" -f $owned[0], $_.Exception.Message) } } }
@@ -540,6 +617,15 @@ function Invoke-AuralisInPlaceUpdate {
                 if ($restored.inputCount -ne $old.Manifest.inputCount -or $restored.outputCount -ne $old.Manifest.outputCount) { throw 'The restored driver receipt does not match the previous channel limits.' }
                 $restoredDriverReceiptBytes = [IO.File]::ReadAllBytes($receiptPath)
                 $rollbackRebootRequired = [bool]$restored.rebootRequired
+            } catch { $rollbackErrors.Add($_.Exception.Message) }
+        }
+        if ($rollbackErrors.Count -eq 0 -and $newMoved -and !$old.Manifest.appOnly -and !$rollbackRebootRequired -and (Test-Path -LiteralPath (Join-Path $DataPath 'channel-names.json') -PathType Leaf)) {
+            try {
+                $restoredState = Get-AuralisUpdateDriverState (Join-Path $InstallPath 'helper/Auralis.DeviceSetup.exe') $receiptPath
+                $rollbackRebootRequired = [bool]$restoredState.rebootRequired
+                if ($rollbackRebootRequired -and !$driverAttempted) { $restoredDriverReceiptBytes = [IO.File]::ReadAllBytes($receiptPath) }
+                if (!$rollbackRebootRequired -and $restoredState.ready) { Restore-AuralisUpdateChannelNames (Join-Path $InstallPath 'helper/Auralis.DeviceSetup.exe') $receiptPath }
+                elseif (!$rollbackRebootRequired) { throw 'The owned driver is not ready after the failed update or reload. Saved channel names and recovery records were retained; retry driver recovery.' }
             } catch { $rollbackErrors.Add($_.Exception.Message) }
         }
         if ($rollbackErrors.Count -eq 0) {

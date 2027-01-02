@@ -18,7 +18,9 @@ internal static class DriverLifecycle
     internal static DriverLifecycleStatus Read(DeviceReceipt receipt, IDriverLifecycleBackend backend) => Run(receipt, backend, false);
     internal static DriverLifecycleStatus Restart(DeviceReceipt receipt, IDriverLifecycleBackend backend) => Run(receipt, backend, true);
 
-    private static DriverLifecycleStatus Run(DeviceReceipt receipt, IDriverLifecycleBackend backend, bool restart)
+    internal static DriverLifecycleStatus Reload(DeviceReceipt receipt, IDriverLifecycleBackend backend) => Run(receipt, backend, true, force: true);
+
+    private static DriverLifecycleStatus Run(DeviceReceipt receipt, IDriverLifecycleBackend backend, bool restart, bool force = false)
     {
         Program.ValidateReceipt(receipt);
         if (restart && receipt.TransactionState != "complete")
@@ -27,10 +29,11 @@ internal static class DriverLifecycle
         foreach (var entry in receipt.Devices) backend.VerifyIdentity(entry);
         var before = receipt.Devices.Select(backend.ReadStatus).ToArray();
         var result = new List<DriverDeviceStatus>(before.Length);
+        bool halted = force && (backend.RebootRequired || before.Any(x => x.ProblemCode == 14 || !x.Present));
         for (int index = 0; index < before.Length; index++)
         {
             var state = before[index];
-            if (!restart || state.Started || !state.Present) { result.Add(state); continue; }
+            if (!restart || halted || (!force && state.Started) || !state.Present) { result.Add(state); continue; }
             string? error = null;
             try { backend.Restart(receipt.Devices[index]); }
             catch (Exception failure) { error = NativeErrors.DescribeException(failure); }
@@ -39,10 +42,13 @@ internal static class DriverLifecycle
                 state = backend.ReadStatus(receipt.Devices[index]);
                 if (error is not null) state = state with { Error = error + (state.Error is null ? "" : "; " + state.Error) };
                 result.Add(state with { RestartAttempted = true });
+                if (force && (backend.RebootRequired || !state.Present || !state.Started || state.ProblemCode != 0 ||
+                    state.Error is not null || error is not null)) halted = true;
             }
             catch (Exception failure)
             {
                 // Preserve the last known native status while accurately reporting the failed query.
+                if (force) halted = true;
                 result.Add(state with { Started = false, Error = string.Join("; ", new[] { error, NativeErrors.DescribeException(failure) }.Where(item => item is not null)), RestartAttempted = true });
             }
         }

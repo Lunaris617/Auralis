@@ -79,7 +79,7 @@ public sealed partial class MainWindow
     {
         if (!input) return OutputBusRouting.TryResolveVirtualBusEndpoint(_configuration, Output(id), _devices, out var bus, out _) ? bus : null;
         if (!InputDeviceRouting.TryResolveInputEndpoint(Input(id), _devices, out var endpoint, out _) || endpoint is null || endpoint.IsCapture ||
-            !VirtualDeviceNaming.TryParse(endpoint.Name, out var role, out _) || role != VirtualDeviceRole.Input) return null;
+            !VirtualDeviceNaming.TryParse(endpoint.IdentityName, out var role, out _) || role != VirtualDeviceRole.Input) return null;
         return endpoint;
     }
 

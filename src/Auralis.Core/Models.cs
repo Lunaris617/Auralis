@@ -140,7 +140,12 @@ public sealed class AudioRoute
     public List<float>? ChannelMatrix { get; set; }
 }
 
-public sealed record AudioDeviceInfo(string Id, string Name, bool IsCapture, bool IsVirtual, int MixSampleRate, int Channels, bool IsDefault);
+public sealed record AudioDeviceInfo(string Id, string Name, bool IsCapture, bool IsVirtual, int MixSampleRate, int Channels, bool IsDefault)
+{
+    // FriendlyName is user-editable. Keep the fixed interface identity separate from display text.
+    public string? InterfaceName { get; init; }
+    public string IdentityName => VirtualDeviceNaming.TryParse(InterfaceName, out _, out _) ? InterfaceName! : Name;
+}
 public sealed record MeterReading(string Id, float PeakLeft, float PeakRight, float Rms, long Underruns = 0, long Overruns = 0,
     float CompressorReductionDb = 0, float GateReductionDb = 0, float DeEsserReductionDb = 0, float LimiterReductionDb = 0, IReadOnlyList<float>? ChannelPeaks = null)
 {

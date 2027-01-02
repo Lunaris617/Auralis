@@ -29,18 +29,55 @@ internal static class Program
             window = new MainWindow(); Call(window, "BeginSmokeTesting"); Call(window, "ConfigureSmokeChannels", 3, 3);
             var config = (MixerConfiguration)Field(window, "_configuration")!;
             config.Inputs[1].DeviceId = "fixture-microphone"; config.Outputs[2].BusAddress = "B1"; config.Outputs[2].DeviceId = "fixture-bus";
-            SetField(window, "_devices", new AudioDeviceInfo[] { new("fixture-dac", "Fixture DAC", false, false, 48000, 2, true), new("fixture-microphone", "Fixture microphone", true, false, 48000, 2, true), new("fixture-input", "虚拟输入 1", false, true, 48000, 2, false), new("fixture-bus", "虚拟总线 1", true, true, 48000, 2, false) });
+            var fixtureDevices = new AudioDeviceInfo[] { new("fixture-dac", "Fixture DAC", false, false, 48000, 2, true), new("fixture-microphone", "Fixture microphone", true, false, 48000, 2, true), new("fixture-input", "QQ音乐", false, true, 48000, 2, false) { InterfaceName = "Auralis Input 1" }, new("fixture-bus", "直播", true, true, 48000, 2, false) { InterfaceName = "Auralis Output 1" } };
+            SetField(window, "_devices", fixtureDevices);
+            Check((int)Call(window, "CountVirtualEndpoints")! == 2,
+                "Startup counts system-renamed input and output with the same number through stable interface identity");
+            Check((string)Call(window, "VirtualLabel", "Auralis Input 1")! == "QQ音乐" &&
+                (string)Call(window, "VirtualLabel", "Auralis Output 1")! == "直播",
+                "Endpoint captions retain actual Windows custom names without requiring an interface suffix");
+            string CaptionFor(string canonical, string friendlyName)
+            {
+                string endpointId = canonical == "Auralis Input 1" ? "fixture-input" : "fixture-bus";
+                SetField(window, "_devices", fixtureDevices.Select(device => device.Id == endpointId ? device with { Name = friendlyName } : device).ToArray());
+                return (string)Call(window, "VirtualLabel", canonical)!;
+            }
+            Check(CaptionFor("Auralis Input 1", "QQ音乐 (主用)") == "QQ音乐 (主用)" &&
+                CaptionFor("Auralis Output 1", "直播（主用）") == "直播（主用）",
+                "Custom first-line names retain ordinary half-width and full-width parentheses");
+            Check(CaptionFor("Auralis Input 1", "QQ音乐 (主用) (Auralis Input 1)") == "QQ音乐 (主用)" &&
+                CaptionFor("Auralis Output 1", "直播（主用）（Auralis Output 1）") == "直播（主用）",
+                "Only the final matching interface suffix is removed while earlier custom parentheses remain");
+            Check(CaptionFor("Auralis Input 1", "QQ音乐 (Auralis Output 1)") == "QQ音乐 (Auralis Output 1)" &&
+                CaptionFor("Auralis Input 1", "QQ音乐（Auralis Input 2）") == "QQ音乐（Auralis Input 2）" &&
+                CaptionFor("Auralis Input 1", "QQ音乐 (Auralis Input 1) 主用") == "QQ音乐 (Auralis Input 1) 主用",
+                "A different role, number, or non-final parenthesis cannot truncate a Windows name");
+            Check(CaptionFor("Auralis Input 1", "播放 (Auralis Input 1)") == "Auralis Input 1" &&
+                CaptionFor("Auralis Output 1", "录音（虚拟总线 1）") == "Auralis Output 1",
+                "Matching modern and legacy interface suffixes still normalize released default captions");
+            SetField(window, "_devices", fixtureDevices.Select(device => device.Id == "fixture-input" ? device with { Name = "QQ音乐 (主用)" } :
+                device.Id == "fixture-bus" ? device with { Name = "直播（主用）" } : device).ToArray());
+            Call(window, "RebuildMixer");
+            var captionStrips = (Dictionary<string, Border>)Field(window, "_stripBorders")!;
+            Check(Find(captionStrips["in-1"], "in-1 输入设备").Items.Cast<object>().Any(item => item.ToString() == "自动 / QQ音乐 (主用)") &&
+                Find(captionStrips["out-3"], "B1 输出设备").Items.Cast<object>().Any(item => item.ToString() == "自动 / 直播（主用）"),
+                "Rebuilt input and output device pickers display the complete custom parentheses");
+            SetField(window, "_devices", fixtureDevices);
+            Call(window, "RebuildMixer");
+            Check(((AudioDeviceInfo)Call(window, "ResolveVirtualFormatEndpoint", "in-1", true)!).Id == "fixture-input" &&
+                ((AudioDeviceInfo)Call(window, "ResolveVirtualFormatEndpoint", "out-3", false)!).Id == "fixture-bus",
+                "Format editors resolve both custom-named roles without changing saved routes");
             var endpointFormats = new Dictionary<string, EndpointDeviceFormat> { ["fixture-input"] = new(48000, DeviceSampleFormat.Pcm16, 16, 16, 2), ["fixture-bus"] = new(48000, DeviceSampleFormat.Pcm16, 16, 16, 2) }; int formatWrites = 0; var requests = new List<(string Device, int Rate, DeviceSampleFormat Bits)>();
             SetField(window, "_readVirtualEndpointFormat", (Func<string, EndpointDeviceFormat>)(device => endpointFormats[device]));
             SetField(window, "_setVirtualEndpointFormat", (Func<string, int, DeviceSampleFormat, EndpointDeviceFormat>)((device, requestedRate, requestedBits) => { formatWrites++; requests.Add((device, requestedRate, requestedBits)); if (requestedRate == 192000) throw new System.Runtime.InteropServices.COMException("Fixture SetDeviceFormat failed (HRESULT 0x80070057).", unchecked((int)0x80070057)); var previous = endpointFormats[device]; var selectedRate = requestedRate == 0 ? previous.SampleRate : requestedRate; var selectedBits = requestedBits == DeviceSampleFormat.Auto ? previous.SampleFormat : requestedBits; return endpointFormats[device] = new(selectedRate, selectedBits, selectedBits == DeviceSampleFormat.Pcm24 ? 24 : 32, 32, 2); }));
             SetField(window, "_readChannelLabels", (Func<IReadOnlyList<ChannelLabel>>)(() =>
-                [new(VirtualDeviceRole.Input, 1, "播放", "播放 (Auralis Input 1)"),
+                [ChannelLabel.FromWindowsProperties(VirtualDeviceRole.Input, 1, "播放", "QQ音乐", "Auralis Input 1"),
                  new(VirtualDeviceRole.Bus, 2, "直播", "直播 (虚拟总线 2)")]));
             Call(window, "SwitchWorkspace", "settings");
             var settings = (FrameworkElement)((ContentControl)Field(window, "_workspace")!).Content;
             settings.Measure(new Size(812, 660)); settings.Arrange(new Rect(0, 0, 812, 660)); settings.UpdateLayout();
             var fields = Descendants<TextBox>(settings).ToArray();
-            Check(fields.Length == 2 && fields[0].Text == "Auralis Input 1" && fields[1].Text == "直播", "Settings reads both current and legacy Windows names");
+            Check(fields.Length == 2 && fields[0].Text == "QQ音乐" && fields[1].Text == "直播", "Settings reads system-edited first-line names and legacy Windows names");
             var reset = Descendants<Button>(settings).Single(b => Equals(b.Content, "恢复默认名称"));
             reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(fields[1].Text == "Auralis Output 2", "Default restores an English output name without applying");

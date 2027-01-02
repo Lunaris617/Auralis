@@ -89,7 +89,7 @@ public static class OutputBusRouting
     public static bool TryGetVirtualBusNumber(AudioDeviceInfo device, out int number)
     {
         ArgumentNullException.ThrowIfNull(device);
-        if (VirtualDeviceNaming.TryParse(device.Name, out var role, out number) && role == VirtualDeviceRole.Bus) return true;
+        if (VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out number) && role == VirtualDeviceRole.Bus) return true;
         number = 0;
         return false;
     }
@@ -97,7 +97,7 @@ public static class OutputBusRouting
     public static bool IsHardwarePlaybackDevice(AudioDeviceInfo device)
     {
         ArgumentNullException.ThrowIfNull(device);
-        return !device.IsCapture && !device.IsVirtual && !VirtualDeviceNaming.TryParse(device.Name, out _, out _);
+        return !device.IsCapture && !device.IsVirtual && !VirtualDeviceNaming.TryParse(device.IdentityName, out _, out _);
     }
 
     private static AudioDeviceInfo ResolveVirtualBusEndpoint(MixerConfiguration configuration, OutputBus output, IReadOnlyList<AudioDeviceInfo> devices)

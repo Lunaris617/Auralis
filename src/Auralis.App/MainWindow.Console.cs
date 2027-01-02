@@ -167,7 +167,7 @@ public sealed partial class MainWindow
         try
         {
             _devices = _engine.EnumerateDevices();
-            int inputs = _devices.Count(device => !device.IsCapture && VirtualDeviceNaming.TryParse(device.Name, out var role, out _) && role == VirtualDeviceRole.Input);
+            int inputs = _devices.Count(device => !device.IsCapture && VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out _) && role == VirtualDeviceRole.Input);
             int buses = _devices.Count(device => device.IsCapture && OutputBusRouting.TryGetVirtualBusNumber(device, out _));
             bool available = inputs > 0 || buses > 0;
             _driverState.Text = available ? $"●  驱动  {inputs} 输入 / {buses} 输出" : "●  虚拟驱动未连接";
@@ -273,7 +273,7 @@ public sealed partial class MainWindow
         foreach (var bus in candidates)
         {
             var deviceId = bus.DeviceId; var device = _devices.FirstOrDefault(item => item.Id == deviceId);
-            if (device is not null && VirtualDeviceNaming.TryParse(device.Name, out var role, out int index) && role == VirtualDeviceRole.Bus)
+            if (device is not null && VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out int index) && role == VirtualDeviceRole.Bus)
                 OutputBusAddressing.AssignAddress(configuration, bus, $"B{index}");
             else OutputBusAddressing.AssignKind(configuration, bus, true);
             bus.DeviceId = deviceId; bus.Exclusive = false;
@@ -294,7 +294,7 @@ public sealed partial class MainWindow
             // Resolve legacy endpoint generations through the same strict routing rules
             // as the engine, then keep own virtual sources as stable role/index aliases.
             if (!InputDeviceRouting.TryResolveInputEndpoint(input, _devices, out var endpoint, out _) || endpoint is null ||
-                !VirtualDeviceNaming.TryParse(endpoint.Name, out var role, out int number) || role != VirtualDeviceRole.Input || endpoint.IsCapture) continue;
+                !VirtualDeviceNaming.TryParse(endpoint.IdentityName, out var role, out int number) || role != VirtualDeviceRole.Input || endpoint.IsCapture) continue;
             input.DeviceId = null; input.ExpectedDeviceName = VirtualDeviceNaming.GetInputName(number); input.Exclusive = false;
             if (!_smokeTesting) _dirty = true;
         }

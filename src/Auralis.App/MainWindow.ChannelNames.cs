@@ -13,13 +13,16 @@ public sealed partial class MainWindow
 
     private string VirtualLabel(string canonical)
     {
-        if (!VirtualDeviceNaming.TryParse(canonical, out var role, out _)) return canonical;
+        if (!VirtualDeviceNaming.TryParse(canonical, out var role, out int index)) return canonical;
         var actual = _devices.FirstOrDefault(d => d.IsCapture == (role == VirtualDeviceRole.Bus) &&
-            VirtualDeviceNaming.MatchesExpectedName(d.Name, canonical))?.Name;
+            VirtualDeviceNaming.MatchesExpectedName(d.IdentityName, canonical))?.Name;
         if (actual is null) return canonical;
-        int split = actual.LastIndexOf(" (", StringComparison.Ordinal);
-        if (split <= 0) return canonical;
-        var label = actual[..split];
+        if (!(actual.EndsWith(')') || actual.EndsWith('）')) ||
+            !VirtualDeviceNaming.TryParse(actual, out var namedRole, out int namedIndex) ||
+            namedRole != role || namedIndex != index) return actual;
+        int split = actual.LastIndexOf(actual.EndsWith(')') ? '(' : '（');
+        if (split <= 0) return actual;
+        var label = actual[..split].TrimEnd();
         return label is "播放" or "录音" or "SinkDescription Sample" ? canonical : label;
     }
 

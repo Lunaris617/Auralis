@@ -27,6 +27,7 @@ void Reject(Action action, string name, string? expected = null)
 UpdateVerification.Run(Check, Reject);
 DriverLifecycleVerification.Run(Check, Reject);
 ChannelRenameVerification.Run(Check, Reject);
+ChannelNamePreservationVerification.Run(Check, Reject);
 var now = DateTimeOffset.UtcNow;
 var namedPlan = Auralis.DeviceSetup.Program.CreatePlan(10, 10);
 Check(namedPlan.Devices.Count == 20 && namedPlan.Devices.Select(device => device.FriendlyName).Distinct().Count() == 20,

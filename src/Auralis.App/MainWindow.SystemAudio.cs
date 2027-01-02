@@ -30,7 +30,7 @@ public sealed partial class MainWindow
         var label = Text("系统声音接管", 13, null, FontWeights.SemiBold); label.Margin = new Thickness(0, 0, 14, 0); selection.Children.Add(label);
         var toggle = new ToggleButton { Content = "接管系统声音", Padding = new Thickness(12, 5, 12, 5), MinHeight = 32, FontSize = 12, Margin = new Thickness(8, 0, 0, 0) };
         _systemAudioToggle = toggle; AutomationProperties.SetName(toggle, "接管系统声音");
-        var choices = _devices.Where(device => !device.IsCapture && VirtualDeviceNaming.TryParse(device.Name, out var role, out _) && role == VirtualDeviceRole.Input)
+        var choices = _devices.Where(device => !device.IsCapture && VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out _) && role == VirtualDeviceRole.Input)
             .Select(device => new SystemAudioInputOption(device.Id, VirtualLabel(VirtualDeviceNaming.GetDisplayName(device.Name)))).OrderBy(option => option.Name, StringComparer.Ordinal).ToArray();
         var input = new ComboBox { ItemsSource = choices, DisplayMemberPath = nameof(SystemAudioInputOption.Name), MinHeight = 32, FontSize = 12, MaxWidth = 210, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 130 };
         _systemAudioInput = input; AutomationProperties.SetName(input, "系统播放入口");

@@ -180,7 +180,7 @@ public sealed class AudioEngine : IDisposable
                 stop.ThrowIfCancellationRequested();
                 if (!resolvedInputs.TryGetValue(input.Id, out var id)) continue;
                 var device = devices.First(candidate => candidate.Id == id);
-                ICaptureEndpointStream stream = VirtualDeviceNaming.TryParse(device.Name, out var role, out int index) && role == VirtualDeviceRole.Input
+                ICaptureEndpointStream stream = VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out int index) && role == VirtualDeviceRole.Input
                     ? VirtualCableClient.Open(VirtualDeviceRole.Input, index, rate, block, channels, input.DeviceFormat, id, device.Name)
                     : new WasapiEndpointStream(WasapiStream.OpenCapture(id, input.Exclusive, rate, block, channels, input.DeviceFormat));
                 try { captures.Add(new CaptureState(input.Id, stream, inputBlocks[input.Id], block, rate, channels)); }

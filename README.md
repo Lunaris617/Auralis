@@ -5,7 +5,7 @@
 
 Windows x64 原生音频工作站：WPF 控制台、自制 WaveRT 驱动、音频引擎和独立 ASIO 模块。输入通道和输出通道在安装时分别选择 1–10 条，默认各 3 条。输入只公开为 Windows 播放入口，虚拟输出只公开为 Windows 录音出口，引擎通过带版本协议的私有 KS PCM 桥接读写驱动。混音内部使用 float32，最高配置为 384 kHz；外部格式仍以接口和设备的实际协商结果为准。
 
-**当前版本为 1.2.0。** 混音台分为输入和输出两页，每条通道独立调节增益、音效和路由。拓扑页展示活跃信号和已配置的连接，点击节点可返回对应通道。设置页可管理强制自启动和 Windows 虚拟设备名称。登录自启动时仅显示托盘图标。详见 [安装与更新](docs/TEST-SIGNED-INSTALL.md) 和 [版本规则](docs/VERSIONING.md)。
+**当前版本为 1.3.0。** 混音台分为输入和输出两页，每条通道独立调节增益、音效和路由。拓扑页展示活跃信号和已配置的连接，点击节点可返回对应通道。设置页可管理强制自启动和 Windows 虚拟设备名称。登录自启动时仅显示托盘图标。详见 [安装与更新](docs/TEST-SIGNED-INSTALL.md) 和 [版本规则](docs/VERSIONING.md)。
 
 ## 运行与构建
 
@@ -16,6 +16,8 @@ Windows x64 原生音频工作站：WPF 控制台、自制 WaveRT 驱动、音�
 本地开发工具或 scripts/Build-Installer.ps1 默认使用源码版本构建安装包，输出保留在 artifacts。用户安装新版本时直接运行新包，无需预先卸载。通道与路由步骤见 [中文安装指南](docs/TEST-SIGNED-INSTALL.md)。
 
 已有安装在原路径更新。输入和输出均支持 1–10 路，默认保留现有数量。调整数量时需要再次确认，即使驱动版本相同也会重新配置。减少数量会移除超出范围的虚拟设备，保留其余通道参数和路由，并备份原配置。新增输出需自行选择物理设备和启用发送。
+
+覆盖更新会在驱动操作前保存 Windows 中实际的通道自定义名称，并在设备就绪后按输入、输出和编号核对恢复。驱动包、数量未变且设备健康时跳过重绑；无需重启 Windows 时，更新后仍统一重载一次 Auralis 设备。名称缩减后保留记录，再次扩容按编号恢复。详见 [通道名称保留与更新重载](docs/CHANNEL-NAMES.md)。
 
 开发环境也可通过 [Start-Auralis.cmd](Start-Auralis.cmd) 直接启动。控制台启动时先只读检查本软件安装清单内的驱动。左侧「设置」页的「强制自启动」默认关闭，驱动未启动时显示「重试加载驱动」供手动操作。开启后，当前用户登录 Windows 时以 --startup 模式进入托盘，等待音频端点稳定后自动重连一次引擎。控制台启动时如发现已有虚拟设备未启动且无需重启系统，则请求管理员授权，通过 Windows PnP 尝试重载一次。重试后重新读取设备状态，全部正常后自动启动引擎；仍是 Code 52 时，界面显示“Windows 无法验证驱动签名（Code 52）”及“重试加载驱动”按钮。失败显示重新查询的设备问题码、PnP 状态和错误，并附助手退出码。健康设备和没有驱动收据的应用安装不请求重载授权。程序不会循环重试或修改系统签名策略；只读烟雾 / 诊断模式不运行重载助手或打开音频设备。
 
@@ -99,7 +101,7 @@ flowchart LR
 
 ## 驱动与安装
 
-1.2.0 单文件离线安装包包含应用、引擎、.NET 10、0.3.5.0 测试驱动和公钥证书。ASIO 可通过 -IncludeAsio 另行加入。默认播放入口名为 Auralis Input 1–10，录音出口名为 Auralis Output 1–10。已有自定义名称继续保留。
+1.3.0 单文件离线安装包包含应用、引擎、.NET 10、0.3.5.0 测试驱动和公钥证书。ASIO 可通过 -IncludeAsio 另行加入。默认播放入口名为 Auralis Input 1–10，录音出口名为 Auralis Output 1–10。已有自定义名称继续保留。
 
 此 EXE 的「完整」指同时包含应用和测试驱动，不表示微软生产签名或所有专业功能均已完成实机验收。此前测试记录不保证此版本在其他 Windows 配置或重启后可加载；安装器不修改系统安全策略。证书授权和失败排查见 [中文安装指南](docs/TEST-SIGNED-INSTALL.md)。
 
@@ -113,7 +115,7 @@ pwsh -NoProfile -File scripts/Sign-Driver.ps1
 # 构建完整测试签名单文件离线安装程序（不安装、不注册 ASIO）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Installer.ps1 -TestSigned
 # 只读验证 EXE，结果及截图保留在 artifacts 下的新目录
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Verify-SetupExe.ps1 -InstallerPath artifacts/Auralis-Setup-1.2.0-win-x64.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Verify-SetupExe.ps1 -InstallerPath artifacts/Auralis-Setup-1.3.0-win-x64.exe
 # 只显示计划
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Install-Auralis.ps1 -Plan -InputCount 3 -OutputCount 3
 # 可选：生成开发用文件夹包，保留 Setup.cmd 入口

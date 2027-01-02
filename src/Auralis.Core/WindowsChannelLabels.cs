@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Auralis.Core;
 
-public sealed record ChannelLabel(VirtualDeviceRole Role, int Index, string Description, string WindowsName)
+public sealed record ChannelLabel(VirtualDeviceRole Role, int Index, string Description, string WindowsName, string? InterfaceName = null)
 {
     public string DefaultName => VirtualDeviceNaming.GetName(Role, Index);
     public string DefaultDescription => Role == VirtualDeviceRole.Input ? "播放" : "录音";
@@ -11,10 +11,32 @@ public sealed record ChannelLabel(VirtualDeviceRole Role, int Index, string Desc
     {
         get
         {
+            if (InterfaceName is not null) return InterfaceName;
             int start = WindowsName.LastIndexOfAny(['(', '（']);
             return start < 0 ? WindowsName : WindowsName[(start + 1)..^1];
         }
     }
+    // Windows Settings may edit FriendlyName without updating DeviceDesc.
+    // The interface property remains the stable role/number identity.
+    public static ChannelLabel FromWindowsProperties(VirtualDeviceRole role, int index,
+        string deviceDescription, string friendlyName, string interfaceName)
+    {
+        if (!VirtualDeviceNaming.TryParse(interfaceName, out var actualRole, out int actualIndex) ||
+            actualRole != role || actualIndex != index) throw new InvalidOperationException("Endpoint interface identity changed.");
+        if (string.IsNullOrWhiteSpace(deviceDescription) || string.IsNullOrWhiteSpace(friendlyName))
+            throw new InvalidOperationException("Cannot read the Windows endpoint name.");
+        string effective = friendlyName;
+        if ((friendlyName.EndsWith(')') || friendlyName.EndsWith('）')) &&
+            VirtualDeviceNaming.TryParse(friendlyName, out var namedRole, out int namedIndex) &&
+            namedRole == role && namedIndex == index)
+        {
+            int split = friendlyName.LastIndexOfAny(['(', '（']);
+            if (split > 0) effective = friendlyName[..split].TrimEnd();
+        }
+        if (string.IsNullOrWhiteSpace(effective)) throw new InvalidOperationException("Cannot read the displayed Windows channel name.");
+        return new(role, index, effective, friendlyName, interfaceName);
+    }
+
     public bool LegacyDefault => Description == DefaultDescription && AdapterName != DefaultName;
     public string DisplayName => Description == DefaultDescription ? DefaultName : Description;
     public string DescriptionFor(string text, bool reset = false) => !reset && text.Trim() == DisplayName ? Description :
@@ -55,8 +77,8 @@ public sealed record ChannelEdit(VirtualDeviceRole Role, int Index, string Befor
 
 public static class WindowsChannelLabels
 {
-    // Edit only the endpoint description. Windows composes the friendly name from this
-    // and the fixed KS interface name. Never change the adapter, IDs, INF or receipt.
+    // Keep the editable endpoint description and Windows friendly name consistent.
+    // Preserve the fixed KS interface name, adapter, IDs, INF and receipt.
     private static readonly PropertyKey DescriptionKey = new(new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 2);
     private static readonly PropertyKey InterfaceKey = new(new Guid("026E516E-B814-414B-83CD-856D6FEF4822"), 2);
 
@@ -114,14 +136,15 @@ public static class WindowsChannelLabels
                     WasapiNative.Check(device.OpenPropertyStore(2, out var store), "打开端点名称属性");
                     try
                     {
-                        var key = DescriptionKey;
-                        var value = new PropVariant { Type = 31, Pointer = Marshal.StringToCoTaskMemUni(request.Value) };
-                        try
+                        void Set(PropertyKey key, string text)
                         {
-                            WasapiNative.Check(store.SetValue(ref key, ref value), "设置端点名称");
-                            WasapiNative.Check(store.Commit(), "保存端点名称");
+                            var value = new PropVariant { Type = 31, Pointer = Marshal.StringToCoTaskMemUni(text) };
+                            try { WasapiNative.Check(store.SetValue(ref key, ref value), "设置端点名称"); }
+                            finally { WasapiNative.PropVariantClear(ref value); }
                         }
-                        finally { WasapiNative.PropVariantClear(ref value); }
+                        Set(DescriptionKey, request.Value);
+                        Set(WasapiNative.FriendlyNameKey, $"{request.Value} ({expected.AdapterName})");
+                        WasapiNative.Check(store.Commit(), "保存端点名称");
                     }
                     finally { WasapiNative.Release(store); }
                 }
@@ -147,14 +170,12 @@ public static class WindowsChannelLabels
                 try { return value.Type == 31 ? Marshal.PtrToStringUni(value.Pointer) ?? "" : ""; }
                 finally { WasapiNative.PropVariantClear(ref value); }
             }
-            if (!VirtualDeviceNaming.TryParse(Read(InterfaceKey), out var role, out var index) ||
+            var interfaceName = Read(InterfaceKey);
+            if (!VirtualDeviceNaming.TryParse(interfaceName, out var role, out var index) ||
                 (role == VirtualDeviceRole.Input) != (flow == 0)) return null;
             var friendly = Read(WasapiNative.FriendlyNameKey);
-            if (!VirtualDeviceNaming.TryParse(friendly, out var namedRole, out var number) || namedRole != role || number != index)
-                throw new InvalidOperationException("端点名称与接口标识不匹配，无法安全改名。");
             var desc = Read(DescriptionKey);
-            if (string.IsNullOrWhiteSpace(desc)) throw new InvalidOperationException("无法读取虚拟端点描述。");
-            return new(role, index, desc, friendly);
+            return ChannelLabel.FromWindowsProperties(role, index, desc, friendly, interfaceName);
         }
         finally { WasapiNative.Release(store); }
     }

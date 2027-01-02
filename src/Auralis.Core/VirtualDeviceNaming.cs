@@ -57,6 +57,18 @@ public static class VirtualDeviceNaming
         return actualName.Contains(expectedName, StringComparison.OrdinalIgnoreCase);
     }
 
+    public static bool MatchesExpectedName(AudioDeviceInfo actualDevice, string? expectedName) =>
+        MatchesExpectedName(TryParse(expectedName, out _, out _) ? actualDevice.IdentityName : actualDevice.Name, expectedName);
+
+    // Enumeration can retain old display-name recognition if Windows has not published the interface property.
+    // A present, unrelated interface cannot be reclassified from user-editable friendly text.
+    public static bool TryParseEndpointIdentity(string? interfaceName, string friendlyName, bool isCapture,
+        out VirtualDeviceRole role, out int index)
+    {
+        bool recognized = TryParse(string.IsNullOrWhiteSpace(interfaceName) ? friendlyName : interfaceName, out role, out index);
+        return recognized && (role == VirtualDeviceRole.Bus) == isCapture;
+    }
+
     /// <summary>Updates only generated labels and recognized virtual aliases from older profiles.</summary>
     public static void NormalizeLegacyConfigurationNames(MixerConfiguration configuration)
     {

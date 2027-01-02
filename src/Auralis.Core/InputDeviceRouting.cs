@@ -29,12 +29,12 @@ public static class InputDeviceRouting
         if (input.DeviceId == "external") throw new InvalidOperationException("外部软件链路不使用 Windows 音频端点。");
         AudioDeviceInfo? device;
         if (input.DeviceId == "default")
-            device = devices.FirstOrDefault(candidate => candidate.IsCapture && candidate.IsDefault && !VirtualDeviceNaming.TryParse(candidate.Name, out _, out _));
+            device = devices.FirstOrDefault(candidate => candidate.IsCapture && candidate.IsDefault && !VirtualDeviceNaming.TryParse(candidate.IdentityName, out _, out _));
         else if (!string.IsNullOrWhiteSpace(input.DeviceId))
         {
             device = devices.FirstOrDefault(candidate => candidate.Id == input.DeviceId);
             // Old releases exposed the opposite capture endpoint for an Input cable.
-            if (device is { IsCapture: true } && VirtualDeviceNaming.TryParse(device.Name, out var role, out int index) && role == VirtualDeviceRole.Input)
+            if (device is { IsCapture: true } && VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out int index) && role == VirtualDeviceRole.Input)
                 device = ResolveVirtualInputPlayback(input, devices, index);
             // Reinstalling the one-way driver can replace its public render endpoint ID.
             // A saved Input role/index is a stable cable alias, but it is insufficient
@@ -47,7 +47,7 @@ public static class InputDeviceRouting
         else
         {
             if (string.IsNullOrWhiteSpace(input.ExpectedDeviceName)) throw new InvalidOperationException($"请为“{input.Name}”选择输入设备。");
-            var matches = devices.Where(candidate => IsInputEndpoint(candidate) && VirtualDeviceNaming.MatchesExpectedName(candidate.Name, input.ExpectedDeviceName)).ToArray();
+            var matches = devices.Where(candidate => IsInputEndpoint(candidate) && VirtualDeviceNaming.MatchesExpectedName(candidate, input.ExpectedDeviceName)).ToArray();
             if (matches.Length > 1) throw new InvalidOperationException($"“{input.Name}”匹配多个设备，请在控制台选择明确设备。");
             device = matches.SingleOrDefault();
         }
@@ -65,7 +65,7 @@ public static class InputDeviceRouting
     private static AudioDeviceInfo? ResolveVirtualInputPlayback(InputChannel input, IReadOnlyList<AudioDeviceInfo> devices, int index)
     {
         var matches = devices.Where(candidate => candidate.IsVirtual && !candidate.IsCapture &&
-            VirtualDeviceNaming.TryParse(candidate.Name, out var role, out int candidateIndex) &&
+            VirtualDeviceNaming.TryParse(candidate.IdentityName, out var role, out int candidateIndex) &&
             role == VirtualDeviceRole.Input && candidateIndex == index).ToArray();
         if (matches.Length > 1) throw new InvalidOperationException($"“{input.Name}”匹配多个虚拟播放端点，请在控制台选择明确设备。");
         return matches.SingleOrDefault();
@@ -79,7 +79,7 @@ public static class InputDeviceRouting
     }
 
     public static bool IsInputEndpoint(AudioDeviceInfo device) =>
-        VirtualDeviceNaming.TryParse(device.Name, out var role, out _)
+        VirtualDeviceNaming.TryParse(device.IdentityName, out var role, out _)
             ? role == VirtualDeviceRole.Input && !device.IsCapture
             : device.IsCapture;
 }

@@ -73,6 +73,19 @@ function Remove-Item {
     if ($LiteralPath -ceq (Join-Path $script:data 'update-transaction.json')) { FailOnce 'commit-cleanup' }
     Microsoft.PowerShell.Management\Remove-Item @PSBoundParameters
 }
+function New-DriverReceipt([int]$Inputs, [int]$Outputs, [string]$Generation) {
+    $devices = @()
+    foreach ($role in @('input','bus')) {
+        $count = if ($role -eq 'input') { $Inputs } else { $Outputs }
+        foreach ($number in 1..$count) { $devices += [ordered]@{instanceId=('ROOT\AURALISCABLE\'+$role.ToUpperInvariant()+$number.ToString('00'));hardwareId=('ROOT\AuralisCable_'+$role+$number.ToString('00'));role=$role;index=$number;friendlyName=($role+' '+$number)} }
+    }
+    return [ordered]@{schemaVersion=1;hardwareId='ROOT\AuralisCable';installedAtUtc='2026-12-30T08:33:30Z';driverInfPath=(Join-Path $script:target 'driver/AuralisCable.inf');inputCount=$Inputs;outputCount=$Outputs;rebootRequired=$false;transactionState='complete';devices=$devices;generation=$Generation}
+}
+function Driver-Status {
+    $receipt=Get-Content -LiteralPath (Join-Path $script:data 'driver-receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $devices=@($receipt.devices | ForEach-Object { [ordered]@{instanceId=$_.instanceId;present=$true;started=$script:driverHealthy;problemCode=0;error=$null} })
+    return [pscustomobject]@{Output=([ordered]@{allStarted=$script:driverHealthy;rebootRequired=$script:currentReboot;devices=$devices} | ConvertTo-Json -Depth 6);Diagnostics='';ExitCode=0}
+}
 function Invoke-AuralisDeviceInstall([string]$FilePath, [string[]]$Arguments) {
     $operation = $Arguments[0]
     $requestedInputs=4
@@ -87,20 +100,42 @@ function Invoke-AuralisDeviceInstall([string]$FilePath, [string[]]$Arguments) {
             FailOnce 'driver-before'
             if ($script:case -eq 'custom-hooks-update') { Add-Content -LiteralPath (Join-Path $script:target 'hook-order.txt') -Value 'driver-update' -Encoding Ascii }
             Put $journal $script:oldReceipt
-            if ($script:fault -ceq 'complete-after-delete') {
-                Json $receipt ([ordered]@{ schemaVersion = 1; hardwareId = 'ROOT\AuralisCable'; installedAtUtc = '2026-12-30T08:33:30Z'; driverInfPath = (Join-Path $script:target 'driver/AuralisCable.inf'); inputCount = 4; outputCount = 4; rebootRequired = $false; transactionState = 'complete'; devices = @([ordered]@{ instanceId = 'ROOT\AURALISCABLE\INPUT01'; role = 'input'; index = 1 }, [ordered]@{ instanceId = 'ROOT\AURALISCABLE\BUS01'; role = 'bus'; index = 1 }) })
-            } else { Json $receipt ([ordered]@{ generation = 'new'; inputCount = $requestedInputs; outputCount = $requestedOutputs; rebootRequired = $false; deviceInstanceIds = @('ROOT\AURALISCABLE\INPUT01', 'ROOT\AURALISCABLE\BUS01') }) }
+            $next=New-DriverReceipt $requestedInputs $requestedOutputs 'new'
+            $next.rebootRequired=$script:rebootOnUpdate
+            Json $receipt $next
+            $script:currentReboot=$script:rebootOnUpdate
+            $script:driverHealthy=$true
             $script:driverState = 'new'
-            if ($script:case -eq 'custom-hooks-update') {
-                $hookReceipt=Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json
-                $hookReceipt | Add-Member -NotePropertyName devices -NotePropertyValue @([pscustomobject]@{instanceId='ROOT\AURALISCABLE\INPUT01'},[pscustomobject]@{instanceId='ROOT\AURALISCABLE\BUS01'})
-                Json $receipt $hookReceipt
-            }
             FailOnce 'driver-after'
         }
-        'driver-status' {
-            return [pscustomobject]@{Output=([ordered]@{allStarted=$true;rebootRequired=$false;devices=@([ordered]@{instanceId='ROOT\AURALISCABLE\INPUT01';present=$true;started=$true;problemCode=0;error=$null},[ordered]@{instanceId='ROOT\AURALISCABLE\BUS01';present=$true;started=$true;problemCode=0;error=$null})} | ConvertTo-Json -Depth 5);Diagnostics='';ExitCode=0}
+        'capture-channel-names' {
+            $script:captures++
+            FailOnce 'capture'
+            if ($script:simulateNames) { Json (Join-Path $script:data 'channel-names.json') ([ordered]@{pending=$true;name='QQ music from Windows';role='input';index=3}) }
+            return [pscustomobject]@{Output='{"captured":true,"pending":true,"observed":6}';Diagnostics='';ExitCode=0}
         }
+        'restore-channel-names' {
+            FailOnce 'restore-names'
+            $script:nameRestores++
+            $names=Get-Content -LiteralPath (Join-Path $script:data 'channel-names.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            $names.pending=$false
+            Json (Join-Path $script:data 'channel-names.json') $names
+            if ($script:traceHooks) { Add-Content -LiteralPath (Join-Path $script:target 'hook-order.txt') -Value 'names-restored' -Encoding Ascii }
+            return [pscustomobject]@{Output='{"restored":1,"pending":false,"observed":6,"rebootRequired":false}';Diagnostics='';ExitCode=0}
+        }
+        'reload-driver' {
+            $script:reloads++
+            if ($script:traceHooks) { Add-Content -LiteralPath (Join-Path $script:target 'hook-order.txt') -Value 'driver-reload' -Encoding Ascii }
+            FailOnce 'reload'
+            if ($script:rebootOnReload) {
+                $script:currentReboot=$true
+                $changed=Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json
+                $changed.rebootRequired=$true
+                Json $receipt $changed
+            }
+            return Driver-Status
+        }
+        'driver-status' { return Driver-Status }
         'complete-update' { FailOnce 'complete-driver'; Microsoft.PowerShell.Management\Remove-Item -LiteralPath $journal -Force; FailOnce 'complete-after-delete' }
         'recover-update' {
             if ($script:fault -ceq 'rollback-driver') { throw 'Injected rollback-driver' }
@@ -108,6 +143,7 @@ function Invoke-AuralisDeviceInstall([string]$FilePath, [string[]]$Arguments) {
             if ($script:fault -ceq 'rollback-reboot') { $recovered = Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json; $recovered.rebootRequired = $true; Json $receipt $recovered }
             Microsoft.PowerShell.Management\Remove-Item -LiteralPath $journal -Force
             $script:driverState = 'old'
+            $script:currentReboot=($script:fault -ceq 'rollback-reboot')
         }
         default { throw ('Unexpected helper operation ' + $operation) }
     }
@@ -115,6 +151,8 @@ function Invoke-AuralisDeviceInstall([string]$FilePath, [string[]]$Arguments) {
 }
 function New-Fixture([string]$Name, [bool]$AppOnly = $false) {
     $script:case = $Name; $script:fault = ''; $script:fired = $false; $script:stops = 0; $script:driverState = 'old'
+    $script:driverHealthy=$true; $script:currentReboot=$false; $script:rebootOnUpdate=$false; $script:rebootOnReload=$false
+    $script:reloads=0; $script:captures=0; $script:nameRestores=0; $script:simulateNames=$false; $script:traceHooks=$false
     $script:driverCalls = New-Object 'System.Collections.Generic.List[string]'
     $script:fixture = Join-Path $runRoot $Name
     $script:target = Join-Path $script:fixture 'Auralis'
@@ -132,7 +170,7 @@ function New-Fixture([string]$Name, [bool]$AppOnly = $false) {
     $manifest = [ordered]@{ schemaVersion = 1; installationId = $script:id; installedAtUtc = '2026-12-30T00:00:00Z'; installPath = $script:target; inputCount = 3; outputCount = 3; appOnly = $AppOnly; includesAsio = $false; driverReceiptPath = $(if ($AppOnly) { $null } else { Join-Path $script:data 'driver-receipt.json' }); driverSigningMode = $(if ($AppOnly) { 'none' } else { 'trusted' }); testCertificateTrust = $null; shortcuts = @(); version = '0.3.3'; asioRegisteredAutomatically = $false }
     Json (Join-Path $script:data 'installation.json') $manifest
     Json (Join-Path $script:target '.auralis-installation.json') $manifest
-    if (!$AppOnly) { Json (Join-Path $script:data 'driver-receipt.json') ([ordered]@{ generation = 'old'; inputCount = 3; outputCount = 3; rebootRequired = $false; deviceInstanceIds = @('ROOT\AURALISCABLE\INPUT01', 'ROOT\AURALISCABLE\BUS01') }) }
+    if (!$AppOnly) { Json (Join-Path $script:data 'driver-receipt.json') (New-DriverReceipt 3 3 'old') }
     $script:oldReceipt = if ($AppOnly) { '' } else { [IO.File]::ReadAllText((Join-Path $script:data 'driver-receipt.json')) }
     $values = Get-UninstallRegistrationValues $script:id $script:target '0.3.3' 123
     $script:registration = [pscustomobject]@{ Values = $values; Kinds = [ordered]@{} }
@@ -170,7 +208,7 @@ foreach ($appOnly in @($false, $true)) {
     Record 'directory marker equals manifest' (([IO.File]::ReadAllText((Join-Path $script:data 'installation.json'))) -ceq ([IO.File]::ReadAllText((Join-Path $script:target '.auralis-installation.json'))))
     Record 'uninstall display version updated' ($script:registration.Values['DisplayVersion'] -ceq '0.3.4')
     Record 'normal shutdown requested once' ($script:stops -eq 1)
-    Record 'driver update then completion only for full package' (($script:driverCalls -join ',') -ceq $(if ($appOnly) { '' } else { 'update,complete-update' }))
+    Record 'driver update then completion only for full package' ((@($script:driverCalls | Where-Object { $_ -in @('update','complete-update') }) -join ',') -ceq $(if ($appOnly) { '' } else { 'update,complete-update' }) -and $script:reloads -eq $(if ($appOnly) {0} else {1}))
     Record 'user profile untouched' ((Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash -ceq $script:oldProfile)
     Record 'transaction journals and siblings removed' (!(Test-Path -LiteralPath (Join-Path $script:data 'update-transaction.json')) -and !(Test-Path -LiteralPath (Join-Path $script:data 'driver-receipt.json.update-recovery.json')) -and @(Get-ChildItem -LiteralPath $script:fixture -Directory | Where-Object Name -Like 'Auralis.Update*').Count -eq 0)
 }
@@ -272,7 +310,7 @@ Record 'configured attachment installed from the new package' ((Test-Path -Liter
 $hookTrace=if (Test-Path -LiteralPath (Join-Path $script:target 'hook-order.txt')) {@(Get-Content -LiteralPath (Join-Path $script:target 'hook-order.txt') | ForEach-Object {$_.Trim()})} else {@()}
 Record 'new package hooks run once around driver update with success code one' (($hookTrace -join ',') -ceq 'before-install,driver-update,after-install') ($hookTrace -join ',')
 Record 'configured update preserves user profile and shared settings' ((Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash -ceq $script:oldProfile -and [IO.File]::ReadAllText((Join-Path $script:data 'user-settings.json')) -ceq '{"preserved":"custom settings","latencyMs":10}')
-Record 'configured update uses existing driver instances and verifies readiness' (($script:driverCalls -join ',') -ceq 'update,driver-status,complete-update')
+Record 'configured update uses existing driver instances and verifies readiness' ((@($script:driverCalls | Where-Object {$_ -in @('update','reload-driver','complete-update')}) -join ',') -ceq 'update,reload-driver,complete-update' -and @($script:driverCalls | Where-Object {$_ -eq 'driver-status'}).Count -ge 2)
 
 New-Fixture 'complete-after-journal-delete-throws'
 $script:fault = 'complete-after-delete'
@@ -282,7 +320,7 @@ $commitPath = Join-Path $script:data 'update-transaction.json'
 $commit = Get-Content -LiteralPath $commitPath -Raw -Encoding UTF8 | ConvertFrom-Json
 Record 'post-complete failure preserves durable forward commit direction' ($commit.state -ceq 'commit-ready' -and !(Test-Path -LiteralPath (Join-Path $script:data 'driver-receipt.json.update-recovery.json')))
 Record 'commit receipt snapshot exists before helper completion' (Test-Path -LiteralPath (Join-Path $commit.recoveryPath 'target-driver-receipt.json'))
-Record 'post-complete failure never attempts driver rollback' (($script:driverCalls -join ',') -ceq 'update,complete-update' -and $script:driverState -ceq 'new')
+Record 'post-complete failure never attempts driver rollback' ((@($script:driverCalls | Where-Object {$_ -in @('update','reload-driver','complete-update','recover-update')}) -join ',') -ceq 'update,reload-driver,complete-update' -and $script:driverState -ceq 'new')
 Record 'post-complete failure keeps new app and backup for explicit cleanup' ([IO.File]::ReadAllText((Join-Path $script:target 'app/Auralis.exe')) -ceq 'new payload app/Auralis.exe' -and (Test-Path -LiteralPath $commit.backupPath) -and (Test-Path -LiteralPath $commit.recoveryPath))
 $targetBeforeCleanup = Tree $script:target
 $receiptBeforeCleanup = [IO.File]::ReadAllText((Join-Path $script:data 'driver-receipt.json'))
@@ -290,8 +328,73 @@ $cleanupError = ''
 try { $null = Invoke-AuralisPendingUpdateRecovery -InstallPath $script:target -DataPath $script:data -Action cleanup-committed -HelperPath (Join-Path $script:fixture 'FakeHelper.exe') } catch { $cleanupError = $_.Exception.Message }
 Record 'same full-update files recover through committed cleanup' (!$cleanupError) $cleanupError
 Record 'post-complete cleanup retains target and actual receipt exact bytes' ((Tree $script:target) -ceq $targetBeforeCleanup -and [IO.File]::ReadAllText((Join-Path $script:data 'driver-receipt.json')) -ceq $receiptBeforeCleanup)
-Record 'post-complete cleanup removes outer journal and backups without helper' (!(Test-Path -LiteralPath $commitPath) -and !(Test-Path -LiteralPath $commit.backupPath) -and !(Test-Path -LiteralPath $commit.recoveryPath) -and ($script:driverCalls -join ',') -ceq 'update,complete-update')
+Record 'post-complete cleanup removes outer journal and backups without helper' (!(Test-Path -LiteralPath $commitPath) -and !(Test-Path -LiteralPath $commit.backupPath) -and !(Test-Path -LiteralPath $commit.recoveryPath) -and (@($script:driverCalls | Where-Object {$_ -in @('update','reload-driver','complete-update','recover-update')}) -join ',') -ceq 'update,reload-driver,complete-update')
 Record 'post-complete failure and recovery leave profile untouched' ((Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash -ceq $script:oldProfile)
+
+
+# Real file swaps with a stable 1.2.0 driver must still reload exactly once,
+# while avoiding an unnecessary native update journal and bind.
+foreach ($scenario in @('unchanged-healthy','same-version-unchanged','unchanged-unhealthy','changed-driver-same-count')) {
+    New-Fixture $scenario
+    if ($scenario -ne 'changed-driver-same-count') { Put (Join-Path $script:payload 'driver/AuralisCable.inf') 'old INF exact bytes' }
+    if ($scenario -eq 'unchanged-unhealthy') { $script:driverHealthy=$false }
+    if ($scenario -eq 'same-version-unchanged') {
+        foreach ($p in @((Join-Path $script:target '.auralis-installation.json'),(Join-Path $script:data 'installation.json'))) { $m=Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json; $m.version='0.3.4'; Json $p $m }
+    }
+    Execute-Update -InputCount 3 -OutputCount 3
+    Record 'update succeeds and always reloads existing driver once' (!$script:errorText -and $script:reloads -eq 1) $script:errorText
+    $requiresBind=$scenario -in @('unchanged-unhealthy','changed-driver-same-count')
+    Record 'binding only changes for unhealthy devices or changed driver content' ((@($script:driverCalls | Where-Object {$_ -eq 'update'}).Count -eq [int]$requiresBind) -and (@($script:driverCalls | Where-Object {$_ -eq 'complete-update'}).Count -eq [int]$requiresBind)) ($script:driverCalls -join ',')
+    Record 'normal shutdown and capture each occur once' ($script:stops -eq 1 -and $script:captures -eq 1)
+    Record 'no pending native or outer journal after success' (!(Test-Path -LiteralPath (Join-Path $script:data 'update-transaction.json')) -and !(Test-Path -LiteralPath (Join-Path $script:data 'driver-receipt.json.update-recovery.json')))
+}
+
+foreach ($scenario in @('names-before-reload-after','reboot-from-binding','reboot-from-reload','reboot-already-pending')) {
+    New-Fixture $scenario
+    $script:simulateNames=$true; $script:traceHooks=$true
+    if ($scenario -eq 'reboot-from-binding') { $script:rebootOnUpdate=$true }
+    if ($scenario -eq 'reboot-from-reload') { $script:rebootOnReload=$true }
+    if ($scenario -eq 'reboot-already-pending') { $script:currentReboot=$true; Put (Join-Path $script:payload 'driver/AuralisCable.inf') 'old INF exact bytes' }
+    Put (Join-Path $script:payload 'app/custom-hooks/Custom-Hooks.ps1') ([IO.File]::ReadAllText((Join-Path $repository 'scripts/Custom-Hooks.ps1')))
+    Json (Join-Path $script:payload 'app/custom-hooks/config.json') ([ordered]@{schemaVersion=1;before='echo before-install>>hook-order.txt & exit /b 1';after='echo after-install>>hook-order.txt & exit /b 1';files=@()})
+    Execute-Update -InputCount 3 -OutputCount 3
+    Record 'named update succeeds with explicit reboot status when required' (!$script:errorText) $script:errorText
+    $trace=@(Get-Content -LiteralPath (Join-Path $script:target 'hook-order.txt') | ForEach-Object {$_.Trim()}) -join ','
+    $needsRestart=$scenario -ne 'names-before-reload-after'
+    Record 'same-round commands and name restore have exact order and count' ($trace -ceq $(if (!$needsRestart) {'before-install,driver-reload,names-restored,after-install'} elseif ($scenario -eq 'reboot-from-reload') {'before-install,driver-reload'} else {'before-install'})) $trace
+    Record 'online reload stops when restart required' ($script:reloads -eq $(if ($scenario -in @('reboot-from-binding','reboot-already-pending')) {0} else {1}))
+    $names=Get-Content -LiteralPath (Join-Path $script:data 'channel-names.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Record 'saved names survive and remain pending only while reboot needed' ($names.name -ceq 'QQ music from Windows' -and $names.pending -eq $needsRestart)
+    $manifest=Get-Content -LiteralPath (Join-Path $script:data 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Record 'reboot requirement is visible in manifest and progress' ($manifest.rebootRequired -eq $needsRestart -and (@($script:progress | Where-Object {$_ -like 'AURALIS_PROGRESS|restart-required|*'}).Count -gt 0) -eq $needsRestart)
+    Record 'profile remains unchanged' ((Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash -ceq $script:oldProfile)
+}
+
+foreach ($scenario in @('capture-failure','reload-failure-no-bind','restore-failure')) {
+    New-Fixture $scenario
+    $script:simulateNames=$true
+    $script:fault=switch ($scenario) { 'capture-failure' {'capture'} 'reload-failure-no-bind' {'reload'} default {'restore-names'} }
+    if ($scenario -eq 'reload-failure-no-bind') { Put (Join-Path $script:payload 'driver/AuralisCable.inf') 'old INF exact bytes' }
+    Execute-Update -InputCount 3 -OutputCount 3
+    Record 'capture reload or name failure is surfaced instead of success' ([bool]$script:errorText -and $script:fired) $script:errorText
+    Record 'failure restores the previous executable' ([IO.File]::ReadAllText((Join-Path $script:target 'app/Auralis.exe')) -ceq 'old exe exact bytes')
+    Record 'capture failure precedes all device mutation' ($scenario -ne 'capture-failure' -or (@($script:driverCalls | Where-Object {$_ -in @('update','reload-driver','recover-update')}).Count -eq 0))
+    Record 'unchanged bind rollback does not invent a driver recovery journal' ($scenario -ne 'reload-failure-no-bind' -or @($script:driverCalls | Where-Object {$_ -in @('update','complete-update','recover-update')}).Count -eq 0)
+    if ($scenario -ne 'capture-failure') { Record 'valid captured names survive rollback' ((Get-Content -LiteralPath (Join-Path $script:data 'channel-names.json') -Raw -Encoding UTF8 | ConvertFrom-Json).name -ceq 'QQ music from Windows') }
+    Record 'profile remains unchanged after failure' ((Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash -ceq $script:oldProfile)
+}
+
+New-Fixture 'unchanged-reload-reboot-then-registry-failure'
+Put (Join-Path $script:payload 'driver/AuralisCable.inf') 'old INF exact bytes'
+$script:simulateNames=$true; $script:rebootOnReload=$true; $script:fault='registry'
+Execute-Update -InputCount 3 -OutputCount 3
+$receiptAfterRollback=Get-Content -LiteralPath (Join-Path $script:data 'driver-receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$manifestAfterRollback=Get-Content -LiteralPath (Join-Path $script:data 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Record 'post-reload metadata failure surfaces and restores previous application' ($script:fired -and [bool]$script:errorText -and [IO.File]::ReadAllText((Join-Path $script:target 'app/Auralis.exe')) -ceq 'old exe exact bytes') $script:errorText
+Record 'new reboot flag survives snapshot rollback in receipt and manifest' ($receiptAfterRollback.rebootRequired -and $manifestAfterRollback.rebootRequired)
+Record 'rollback does not repeat reload or create a driver transaction' ($script:reloads -eq 1 -and @($script:driverCalls | Where-Object {$_ -in @('update','recover-update','complete-update')}).Count -eq 0)
+Record 'saved names wait through reboot-required metadata rollback' ((Get-Content -LiteralPath (Join-Path $script:data 'channel-names.json') -Raw -Encoding UTF8 | ConvertFrom-Json).pending -and $script:nameRestores -eq 0)
+Record 'rollback tells the user to restart Windows' ($script:errorText -match 'Windows requires a restart') $script:errorText
 
 $report = [ordered]@{ mode = 'production-powershell-real-filesystem-sandbox'; timestampUtc = [DateTime]::UtcNow.ToString('o'); fixtureRoot = $runRoot; productionScript = 'scripts/Auralis.Update.ps1'; productionSha256 = (Get-FileHash -LiteralPath (Join-Path $repository 'scripts/Auralis.Update.ps1') -Algorithm SHA256).Hash; checks = $results; passed = @($results | Where-Object passed).Count; failed = @($results | Where-Object { !$_.passed }).Count; realEffects = @('NTFS payload copy', 'directory backup and swap', 'JSON manifest/receipt writes and byte-for-byte rollback', 'production ownership and quota checks'); mockedBoundaries = @('HKLM registry', 'driver helper and driver store', 'running application shutdown', 'machine ACL', 'desktop shortcuts'); installedDriverModified = $false; endpointsOpened = 0; defaultAudioPolicyChanged = $false }
 $resolvedOutput = if ([IO.Path]::IsPathRooted($OutputPath)) { $OutputPath } else { Join-Path $repository $OutputPath }

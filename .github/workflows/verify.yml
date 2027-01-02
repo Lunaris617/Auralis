@@ -15,6 +15,12 @@ jobs:
         run: ./scripts/Verify-SourceBoundary.ps1
       - name: Build managed solution
         run: dotnet build Auralis.sln -c Release --nologo
+      - name: Verify channel naming and device identity
+        run: dotnet run --project tests/Auralis.NamingVerification -c Release
+      - name: Verify driver update lifecycle and name history
+        run: dotnet run --project installer/Auralis.DeviceSetup/tests -c Release -- --update-only
+      - name: Verify driver recovery client
+        run: dotnet run --project tests/Auralis.DriverRecoveryClientReview -c Release
       - name: Verify login startup recovery
         run: dotnet run --project tests/Auralis.StartupAudioVerification -c Release
       - name: Verify startup command selection
