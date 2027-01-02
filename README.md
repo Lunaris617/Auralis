@@ -5,7 +5,7 @@
 
 Windows x64 原生音频工作站：WPF 控制台、自制 WaveRT 驱动、音频引擎和独立 ASIO 模块。输入通道和输出通道在安装时分别选择 1–10 条，默认各 3 条。输入只公开为 Windows 播放入口，虚拟输出只公开为 Windows 录音出口，引擎通过带版本协议的私有 KS PCM 桥接读写驱动。混音内部使用 float32，最高配置为 384 kHz；外部格式仍以接口和设备的实际协商结果为准。
 
-**当前版本为 1.0.0。** 安装引导可勾选“注册管理员权限自启动”，使用本次安装授权完成登记。已有版本直接运行新安装包，在原位置覆盖更新并保留用户场景、路由、配置和既有启动设置。开发工具配置的附件与通用命令继续适用于安装和更新。详见 [1.0.0 发布说明](docs/RELEASE-1.0.0.md) 与 [版本规则](docs/VERSIONING.md)。此前的控制台及安装器界面变更见 [0.4.0 发布说明](docs/RELEASE-0.4.0.md)。
+**当前版本为 1.2.0。** 混音台分为输入和输出两页，每条通道独立调节增益、音效和路由。拓扑页展示活跃信号和已配置的连接，点击节点可返回对应通道。设置页可管理强制自启动和 Windows 虚拟设备名称。登录自启动时仅显示托盘图标。详见 [安装与更新](docs/TEST-SIGNED-INSTALL.md) 和 [版本规则](docs/VERSIONING.md)。
 
 ## 运行与构建
 
@@ -15,7 +15,7 @@ Windows x64 原生音频工作站：WPF 控制台、自制 WaveRT 驱动、音�
 
 本地开发工具或 scripts/Build-Installer.ps1 默认使用源码版本构建安装包，输出保留在 artifacts。用户安装新版本时直接运行新包，无需预先卸载。通道与路由步骤见 [中文安装指南](docs/TEST-SIGNED-INSTALL.md)。
 
-安装数量是控制台需要显示的输入通道和输出通道数量。更新增加数量后，启动会补齐旧配置中缺少的通道；导入较少通道的场景同样补齐。原有通道参数、设备、发送路由与显式音效开关保留；新增输出不自动绑定物理设备，涉及新通道的发送默认关闭，按需选择设备和开启发送即可使用。卸载仍保留用户配置；本修复不要求删除旧配置，也不改变覆盖更新不能缩减数量的规则。
+已有安装在原路径更新。输入和输出均支持 1–10 路，默认保留现有数量。调整数量时需要再次确认，即使驱动版本相同也会重新配置。减少数量会移除超出范围的虚拟设备，保留其余通道参数和路由，并备份原配置。新增输出需自行选择物理设备和启用发送。
 
 开发环境也可通过 [Start-Auralis.cmd](Start-Auralis.cmd) 直接启动。控制台启动时先只读检查本软件安装清单内的驱动。左侧「设置」页的「强制自启动」默认关闭，驱动未启动时显示「重试加载驱动」供手动操作。开启后，当前用户登录 Windows 时以 --startup 模式进入托盘，等待音频端点稳定后自动重连一次引擎。控制台启动时如发现已有虚拟设备未启动且无需重启系统，则请求管理员授权，通过 Windows PnP 尝试重载一次。重试后重新读取设备状态，全部正常后自动启动引擎；仍是 Code 52 时，界面显示“Windows 无法验证驱动签名（Code 52）”及“重试加载驱动”按钮。失败显示重新查询的设备问题码、PnP 状态和错误，并附助手退出码。健康设备和没有驱动收据的应用安装不请求重载授权。程序不会循环重试或修改系统签名策略；只读烟雾 / 诊断模式不运行重载助手或打开音频设备。
 
@@ -75,7 +75,7 @@ flowchart LR
 
 新版 0.3.5 驱动源文件默认使用 `Auralis Input n` 和 `Auralis Output n`。以下实机记录来自旧版。
 
-0.3.4 驱动使用“虚拟输入 n”“虚拟总线 n”短中文名称，`DriverVer=12/30/2026,0.3.4.0`。同日 09:08 UTC 六个设备加载后，私有桥接 12 次 Query、Input3 公开播放到私有读取、私有写入到 Bus3 公开录音均通过；10:08 UTC 又通过正常 PnP 恢复了重启后出现的六个 Code 52，具体时间与结果分开记录。覆盖更新仅使用原安装路径，保留 installationId 和原设备实例 ID；输入 / 输出配额可保持或增加，不支持缩减。
+0.3.4 驱动使用“虚拟输入 n”“虚拟总线 n”短中文名称，`DriverVer=12/30/2026,0.3.4.0`。同日 09:08 UTC 六个设备加载后，私有桥接 12 次 Query、Input3 公开播放到私有读取、私有写入到 Bus3 公开录音均通过；10:08 UTC 又通过正常 PnP 恢复了重启后出现的六个 Code 52，具体时间与结果分开记录。以上为历史驱动的测试记录。
 
 混音采样率可选 32、44.1、48、64、88.2、96、128、176.4、192、256、352.8、384 kHz；默认 48 kHz / 2 声道。推子、静音、发送与 DSP 参数实时应用；设备、格式或拓扑变化自动短暂重连，失败时尝试恢复先前设置，不承诺无断流。
 
@@ -99,11 +99,11 @@ flowchart LR
 
 ## 驱动与安装
 
-0.3.5 中文安装界面支持新装路径、输入 / 输出数量（各 1–10 条，默认各 3 条）、快捷方式、进度、实际错误及同路径覆盖更新。更新通过 Windows Restart Manager 请求程序正常退出，使用暂存、备份及持久恢复日志；0.3.4 的真实失败恢复和再次覆盖更新记录保留。单文件包包含应用、引擎、.NET 10、0.3.4.0 测试驱动、公钥证书及 ASIO 组件 / 源码。最终包身份与验收范围见 [验证记录](docs/STATUS.md)。
+1.2.0 单文件离线安装包包含应用、引擎、.NET 10、0.3.5.0 测试驱动和公钥证书。ASIO 可通过 -IncludeAsio 另行加入。默认播放入口名为 Auralis Input 1–10，录音出口名为 Auralis Output 1–10。已有自定义名称继续保留。
 
-此 EXE 的「完整」指同时包含应用和测试驱动，不表示微软生产签名或所有专业功能均已完成实机验收。本次加载成功发生于目标机当前加载条件下，不能据此保证其他 Windows 配置或重启后的自签驱动加载；安装器不修改系统安全策略。证书授权和失败排查见 [中文安装指南](docs/TEST-SIGNED-INSTALL.md)。
+此 EXE 的「完整」指同时包含应用和测试驱动，不表示微软生产签名或所有专业功能均已完成实机验收。此前测试记录不保证此版本在其他 Windows 配置或重启后可加载；安装器不修改系统安全策略。证书授权和失败排查见 [中文安装指南](docs/TEST-SIGNED-INSTALL.md)。
 
-ASIO 文件随包复制，仍需按 [ASIO 说明](docs/asio.md) 显式注册。安装界面按普通权限运行，点击安装后由系统请求管理员授权；载荷在受保护的暂存目录内完成哈希校验与解包。构建和只读验证不向开发主机导入证书、安装驱动或更改默认声音设备。最新哈希、界面截图和验收范围见 [验证记录](docs/STATUS.md)。此前 0.2.0 AppOnly 包不含内核驱动，作为历史开发产物保留。
+若构建时包含 ASIO，仍需按 [ASIO 说明](docs/asio.md) 显式注册。安装界面按普通权限运行，点击安装后由系统请求管理员授权；载荷在受保护的暂存目录内完成哈希校验与解包。构建和只读验证不向开发主机导入证书、安装驱动或更改默认声音设备。历史版本的哈希、界面截图和验收范围见 [验证记录](docs/STATUS.md)。
 
 默认新装计划为 **3 个输入播放入口 + 3 个虚拟录音出口**，最多各 10 个；不为每个实例同时公开播放和录音端。精确型号硬件 ID 为 ROOT\AuralisCable_Input01…Input10、ROOT\AuralisCable_Bus01…Bus10，安装器仅管理自身清单内设备。0.3.4 修复了对 PortCls 已捕获 / 映射的内核缓冲重复作用户地址探测的问题，双向真实 PCM 已通过；物理 DAC 384 kHz、最大规模长稳、睡眠恢复及 HLK 仍需分别验收。
 
@@ -111,9 +111,9 @@ ASIO 文件随包复制，仍需按 [ASIO 说明](docs/asio.md) 显式注册。�
 # 使用 PowerShell 7.2+ 为已构建的驱动生成自签测试证书与 CAT；不修改系统信任
 pwsh -NoProfile -File scripts/Sign-Driver.ps1
 # 构建完整测试签名单文件离线安装程序（不安装、不注册 ASIO）
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Installer.ps1 -Version 0.4.0 -TestSigned -IncludeAsio
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Installer.ps1 -TestSigned
 # 只读验证 EXE，结果及截图保留在 artifacts 下的新目录
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Verify-SetupExe.ps1 -InstallerPath artifacts/Auralis-Setup-0.4.0-win-x64.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Verify-SetupExe.ps1 -InstallerPath artifacts/Auralis-Setup-1.2.0-win-x64.exe
 # 只显示计划
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Install-Auralis.ps1 -Plan -InputCount 3 -OutputCount 3
 # 可选：生成开发用文件夹包，保留 Setup.cmd 入口
