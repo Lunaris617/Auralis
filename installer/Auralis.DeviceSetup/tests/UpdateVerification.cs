@@ -36,8 +36,9 @@ internal static class UpdateVerification
             original.Devices.All(device => grown.Devices.Any(item => item.InstanceId == device.InstanceId && item.HardwareId == device.HardwareId)),
             "Update plans preserve all existing instance/hardware IDs while extending quotas");
         check(Serialize(original) == originalJson, "Creating an update plan leaves the previous receipt unchanged");
-        reject(() => DeviceUpdateTransaction.CreateTarget(original, 1, 2), "An input quota reduction is rejected before mutation", null);
-        reject(() => DeviceUpdateTransaction.CreateTarget(original, 2, 1), "An output quota reduction is rejected before mutation", null);
+        check(DeviceUpdateTransaction.CreateTarget(original, 1, 2).Devices.Count == 3 &&
+            DeviceUpdateTransaction.CreateTarget(original, 2, 1).Devices.Count == 3,
+            "Reconfiguration can independently reduce either receipt-scoped channel count");
         var unfinished = Previous();
         unfinished.TransactionState = "registering";
         reject(() => DeviceUpdateTransaction.CreateTarget(unfinished, 2, 2), "An unfinished installation cannot be treated as an upgrade", null);
@@ -71,6 +72,40 @@ internal static class UpdateVerification
             "Quota growth registers only the added channels and binds every preserved/added node");
         check(addedResult.RebootRequired && added.Journal.Receipts.Single().RebootRequired,
             "A successful native update's restart request reaches the persisted receipt");
+
+        var reduced = Fixture(1, 1);
+        var reducedResult = Execute(reduced);
+        check(reducedResult.Devices.Count == 2 && reduced.Backend.Removed.Count == 2 &&
+            reduced.Backend.LiveInstances.SetEquals(reduced.Target.Devices.Select(entry => entry.InstanceId)),
+            "Reduction removes only obsolete owned channels and commits the exact selected count");
+        check(reduced.Backend.Events.IndexOf("recovery") < reduced.Backend.Events.IndexOf("remove") &&
+            reduced.Backend.Events.IndexOf("bind:new") < reduced.Backend.Events.IndexOf("remove"),
+            "A durable recovery plan and target driver bind precede removal of surplus channels");
+        DeviceUpdateTransaction.Recover(Copy(reduced.Journal.Recovery!), reduced.Backend, reduced.Journal);
+        check(reduced.Backend.LiveInstances.SetEquals(reduced.Previous.Devices.Select(entry => entry.InstanceId)) &&
+            reduced.Journal.Receipts.Last().InputCount == 2 && reduced.Journal.Receipts.Last().OutputCount == 2,
+            "A committed reduction can restore every original stable device ID from its journal");
+        var partialRemoval = Fixture(1, 1);
+        partialRemoval.Backend.FailRemoveCall = 2;
+        reject(() => Execute(partialRemoval), "A partially failed reduction is reported", null);
+        check(partialRemoval.Backend.LiveInstances.SetEquals(partialRemoval.Previous.Devices.Select(entry => entry.InstanceId)) &&
+            partialRemoval.Journal.Recovery is null,
+            "Partial surplus removal failure recreates removed channels and restores the previous receipt");
+        var mixed = Fixture(3, 1);
+        Execute(mixed);
+        check(mixed.Backend.Registered.Count == 1 && mixed.Backend.Removed.Count == 1 &&
+            mixed.Backend.LiveInstances.SetEquals(mixed.Target.Devices.Select(entry => entry.InstanceId)),
+            "One operation can increase inputs and decrease outputs without touching retained IDs");
+        DeviceUpdateTransaction.Recover(Copy(mixed.Journal.Recovery!), mixed.Backend, mixed.Journal);
+        check(mixed.Backend.LiveInstances.SetEquals(mixed.Previous.Devices.Select(entry => entry.InstanceId)),
+            "Mixed reconfiguration rollback removes additions and recreates only removed old channels");
+        var interruptedReduction = Fixture(1, 2);
+        var interruptedJournal = new DeviceUpdateRecovery { PreviousReceipt = interruptedReduction.Previous,
+            TargetReceipt = interruptedReduction.Target, NewInfPath = newInf, PreviousInfPath = previousInf };
+        interruptedReduction.Backend.LiveInstances.Remove(interruptedReduction.Previous.Devices[1].InstanceId);
+        DeviceUpdateTransaction.Recover(interruptedJournal, interruptedReduction.Backend, interruptedReduction.Journal);
+        check(interruptedReduction.Backend.LiveInstances.SetEquals(interruptedReduction.Previous.Devices.Select(entry => entry.InstanceId)),
+            "Recovery from a pre-mutation journal repairs a reduction interrupted before the receipt commit");
 
         var registerRestart = Fixture(3, 3);
         registerRestart.Backend.RebootOnRegisterCall = 1;
@@ -362,6 +397,10 @@ internal static class UpdateVerification
             LiveInstances.Add(entry.InstanceId); // Register may throw after Windows created the node.
             RebootRequired |= Registered.Count == RebootOnRegisterCall;
             if (Registered.Count == FailRegisterCall) throw new InvalidOperationException("Registration fixture failed after creating a node.");
+        }
+        public void EnsureRegistered(DeviceEntry entry)
+        {
+            if (!LiveInstances.Contains(entry.InstanceId)) Register(entry);
         }
         public bool BindDriver(string infPath, IReadOnlyList<DeviceEntry> entries, bool force)
         {

@@ -45,7 +45,7 @@ public partial class MainWindow : Window
         catch (Exception error) { _installationReadError = error.Message; }
         if (_existingInstallation is { } existing)
         {
-            options = options with { InstallPath = existing.InstallPath, InputCount = Math.Max(options.InputCount, existing.InputCount), OutputCount = Math.Max(options.OutputCount, existing.OutputCount) };
+            options = options with { InstallPath = existing.InstallPath, InputCount = existing.InputCount, OutputCount = existing.OutputCount };
             PageTitle.Text = "更新 Auralis";
             PageSubtitle.Text = "在原位置更新应用与驱动。用户场景、路由和设置将保留；更新前会正常退出正在运行的 Auralis。";
             InstallButton.Content = "更新";
@@ -107,7 +107,7 @@ public partial class MainWindow : Window
         _initialized = false;
         if (_pendingRecovery is { } recovery)
             options = options with { InstallPath = recovery.InstallPath, InputCount = recovery.InputCount, OutputCount = recovery.OutputCount, TrustTestCertificate = false };
-        int minimumInputs = _existingInstallation?.InputCount ?? 1, minimumOutputs = _existingInstallation?.OutputCount ?? 1;
+        const int minimumInputs = 1, minimumOutputs = 1;
         InputCountBox.ItemsSource = _pendingRecovery is null ? Enumerable.Range(minimumInputs, 11 - minimumInputs).ToArray() : new[] { options.InputCount };
         OutputCountBox.ItemsSource = _pendingRecovery is null ? Enumerable.Range(minimumOutputs, 11 - minimumOutputs).ToArray() : new[] { options.OutputCount };
         InputCountBox.SelectedItem = Math.Clamp(options.InputCount, 1, 10);
@@ -161,7 +161,7 @@ public partial class MainWindow : Window
         DrawAddresses(InputPreview, "IN", options.InputCount, "#64E2C4");
         DrawAddresses(OutputPreview, "A", options.OutputCount, "#F6C478");
         TopologyTitle.Text = _pendingRecovery is null ? "安装后的通道配置" : "保留的通道配置";
-        CountSummary.Text = $"{options.InputCount} 个输入通道，{options.OutputCount} 个输出总线；" + (_pendingRecovery is not null ? "恢复期间保留原配置。" : "每组最多 10 个。" + (_existingInstallation is null ? "" : "更新保留现有通道，可增加上限。"));
+        CountSummary.Text = $"{options.InputCount} 个输入通道，{options.OutputCount} 个输出总线；" + (_pendingRecovery is not null ? "恢复期间保留原配置。" : "每组最多 10 个。" + (_existingInstallation is null ? "" : $"当前驱动为 {_existingInstallation.InputCount} 路输入、{_existingInstallation.OutputCount} 路输出；更改数量需要再次确认。"));
     }
 
     private static void DrawAddresses(WrapPanel panel, string prefix, int count, string color)
@@ -357,6 +357,13 @@ public partial class MainWindow : Window
             TrustCertificateBox.Focus();
             TrustCertificateBox.BringIntoView();
             return;
+        }
+        if (_existingInstallation is { } existing)
+        {
+            var confirmed = ChannelChangeRequest.Confirm(existing, options, message =>
+                MessageBox.Show(this, message, "确认重新配置驱动通道", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+            if (confirmed is null) return;
+            options = confirmed;
         }
         await RunOperationAsync(options);
     }
@@ -583,11 +590,11 @@ public partial class MainWindow : Window
         if (options.RegisterElevatedStartup != (_pendingRecovery is null && ElevatedStartupBox.IsChecked == true)) errors.Add("管理员自启动选项未匹配用户选择。");
         if (_pendingRecovery is null)
         {
-            if (InputCountBox.Items.Count != 11 - (_existingInstallation?.InputCount ?? 1) || OutputCountBox.Items.Count != 11 - (_existingInstallation?.OutputCount ?? 1)) errors.Add("通道数量应覆盖允许的现有上限至 10。");
+            if (InputCountBox.Items.Count != 10 || OutputCountBox.Items.Count != 10) errors.Add("通道数量应覆盖 1 至 10，调整前需确认。");
         }
         else if (InputCountBox.Items.Count != 1 || OutputCountBox.Items.Count != 1) errors.Add("恢复期间不能更改通道上限。");
         if (options.InputCount is < 1 or > 10 || options.OutputCount is < 1 or > 10) errors.Add("通道选择超出范围。");
-        if (_existingInstallation is { } existing && (options.InputCount < existing.InputCount || options.OutputCount < existing.OutputCount || !options.InstallPath.Equals(existing.InstallPath, StringComparison.OrdinalIgnoreCase) || !InstallPathBox.IsReadOnly)) errors.Add("更新必须保留原安装路径与现有通道上限。");
+        if (_existingInstallation is { } existing && (!options.InstallPath.Equals(existing.InstallPath, StringComparison.OrdinalIgnoreCase) || !InstallPathBox.IsReadOnly)) errors.Add("更新或重配置必须保留原安装路径。");
         if (InputPreview.Children.Count != options.InputCount || OutputPreview.Children.Count != options.OutputCount) errors.Add("预览地址数量与设置不一致。");
         if (InstallButton.Visibility == Visibility.Visible && (InstallButton.ActualWidth < 100 || InstallButton.ActualHeight < 35)) errors.Add("主操作按钮尺寸不足。");
         if (InputCountBox.ActualWidth < 90 || OutputCountBox.ActualWidth < 90) errors.Add("通道控件被挤压。");

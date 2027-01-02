@@ -14,7 +14,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Auralis.Setup;
 
-public sealed record SetupOptions(string InstallPath, int InputCount = 3, int OutputCount = 3, bool CreateShortcuts = true, bool TrustTestCertificate = false, string RecoveryAction = "none", bool RegisterElevatedStartup = false, string? StartupUserSid = null);
+public sealed record SetupOptions(string InstallPath, int InputCount = 3, int OutputCount = 3, bool CreateShortcuts = true, bool TrustTestCertificate = false, string RecoveryAction = "none", bool RegisterElevatedStartup = false, string? StartupUserSid = null, int? ConfirmedInputCount = null, int? ConfirmedOutputCount = null);
 public sealed record SetupProgress(string Stage, string Detail, double? Fraction = null);
 public sealed record SetupResult(bool Success, string Message, string? InstalledAppPath = null, string? LogPath = null, bool RebootRequired = false, bool DriverRecoveryPending = false);
 public sealed record ExistingInstallation(string InstallPath, int InputCount, int OutputCount, bool AppOnly, string InstallationId);
@@ -61,7 +61,7 @@ public static class SetupEngine
         return info;
     }
 
-    public static string ValidateOptions(SetupOptions options, bool checkExisting = true)
+    public static string ValidateOptions(SetupOptions options, bool checkExisting = true, bool requireChannelConfirmation = false)
     {
         if (options.RecoveryAction is not ("none" or "restore-application" or "recover-driver" or "cleanup-committed")) throw new ArgumentException("恢复操作无效。");
         if (options.RegisterElevatedStartup && options.RecoveryAction != "none") throw new ArgumentException("恢复操作不能新建管理员自启动。");
@@ -90,7 +90,9 @@ public static class SetupEngine
             if (existing is not null)
             {
                 if (!path.Equals(existing.InstallPath, StringComparison.OrdinalIgnoreCase)) throw new IOException("已安装 Auralis。请沿用原安装位置进行更新：" + existing.InstallPath);
-                if (options.InputCount < existing.InputCount || options.OutputCount < existing.OutputCount) throw new IOException("更新时请保留或增加现有通道上限，以保留场景与路由。");
+                if (requireChannelConfirmation && ChannelChangeRequest.IsChanged(existing, options) &&
+                    (options.ConfirmedInputCount != existing.InputCount || options.ConfirmedOutputCount != existing.OutputCount))
+                    throw new IOException("驱动通道配置已变化，请重新核对当前数量并确认后重试。");
                 if (!existing.AppOnly && PayloadInfo.AppOnly) throw new IOException("已有完整驱动版本，请使用完整安装包更新。");
             }
             else if (File.Exists(path) || Directory.Exists(path)) throw new IOException("该文件夹缺少匹配的 Auralis 安装记录，已保留原文件。请选择空文件夹或恢复安装记录。");
@@ -182,6 +184,31 @@ public static class SetupEngine
             || !Path.GetFullPath(marker.RootElement.GetProperty("installPath").GetString() ?? "").TrimEnd(Path.DirectorySeparatorChar).Equals(path, StringComparison.OrdinalIgnoreCase)
             || marker.RootElement.GetProperty("inputCount").GetInt32() != inputs || marker.RootElement.GetProperty("outputCount").GetInt32() != outputs || marker.RootElement.GetProperty("appOnly").GetBoolean() != appOnly)
             throw new IOException("已有安装记录不一致，尚未更改任何文件。请保留 ProgramData\\Auralis 与安装目录以供恢复。");
+        if (!appOnly)
+        {
+            var receiptPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Auralis", "driver-receipt.json");
+            AssertNoReparsePath(receiptPath);
+            using var receipt = JsonDocument.Parse(File.ReadAllText(receiptPath, Encoding.UTF8));
+            var current = receipt.RootElement;
+            if (current.GetProperty("inputCount").GetInt32() != inputs || current.GetProperty("outputCount").GetInt32() != outputs || current.GetProperty("transactionState").GetString() != "complete")
+                throw new IOException("驱动收据与安装数量不一致，请先恢复安装记录。");
+            // Query the signed package helper during the explicit pre-install check.
+            // It reads the current receipt-owned device identities without changing them.
+            var probe = new ProcessStartInfo(Path.Combine(path, "helper", "Auralis.DeviceSetup.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var argument in new[] { "driver-status", "--receipt", receiptPath }) probe.ArgumentList.Add(argument);
+            using var process = Process.Start(probe) ?? throw new IOException("无法读取已安装驱动配置。");
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(15000)) { process.Kill(); throw new IOException("读取驱动配置超时，请重试。"); }
+            var output = stdout.GetAwaiter().GetResult();
+            var error = stderr.GetAwaiter().GetResult();
+            if (process.ExitCode != 0) throw new IOException("读取驱动配置失败：" + error);
+            using var status = JsonDocument.Parse(output);
+            var devices = status.RootElement.GetProperty("devices").EnumerateArray().ToArray();
+            var expected = current.GetProperty("devices").EnumerateArray().Select(device => device.GetProperty("instanceId").GetString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (devices.Length != inputs + outputs || expected.Count != devices.Length || devices.Any(device => !device.GetProperty("present").GetBoolean() || !expected.Remove(device.GetProperty("instanceId").GetString())))
+                throw new IOException("当前驱动设备与安装收据不一致，请先修复缺失设备。");
+        }
         return new(path, inputs, outputs, appOnly, id);
     }
     private static bool Overlaps(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || a.StartsWith(b + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
@@ -207,7 +234,7 @@ public static class SetupEngine
                 using var identity = WindowsIdentity.GetCurrent();
                 options = options with { StartupUserSid = identity.User!.Value };
             }
-            options = options with { InstallPath = ValidateOptions(options, checkExisting: !probeOnly) };
+            options = options with { InstallPath = ValidateOptions(options, checkExisting: !probeOnly, requireChannelConfirmation: !probeOnly) };
             if (!probeOnly && options.RecoveryAction == "none" && PayloadInfo.DriverSigningMode == "test-self-signed" && !options.TrustTestCertificate) throw new ArgumentException("安装测试签名驱动前，请明确同意信任本安装包的测试证书。");
             if (!Environment.Is64BitOperatingSystem || !Environment.Is64BitProcess) throw new PlatformNotSupportedException("此安装程序需要 64 位 Windows。");
             // The visible UI stays unelevated; only this copy of our own EXE runs the transaction.
@@ -229,6 +256,11 @@ public static class SetupEngine
             if (!options.CreateShortcuts) start.ArgumentList.Add("--no-shortcuts");
             if (options.TrustTestCertificate) start.ArgumentList.Add("--trust-test-certificate");
             if (options.RegisterElevatedStartup) start.ArgumentList.Add("--register-elevated-startup");
+            if (options.ConfirmedInputCount is { } confirmedInputs && options.ConfirmedOutputCount is { } confirmedOutputs)
+            {
+                start.ArgumentList.Add("--confirmed-input-count"); start.ArgumentList.Add(confirmedInputs.ToString());
+                start.ArgumentList.Add("--confirmed-output-count"); start.ArgumentList.Add(confirmedOutputs.ToString());
+            }
             if (options.StartupUserSid is { } userSid) { start.ArgumentList.Add("--startup-user-sid"); start.ArgumentList.Add(userSid); }
             if (options.RecoveryAction != "none") { start.ArgumentList.Add("--recovery-action"); start.ArgumentList.Add(options.RecoveryAction); }
             if (probeOnly) start.ArgumentList.Add("--transport-probe");
@@ -300,7 +332,7 @@ public static class SetupEngine
         StreamWriter? log = null;
         try
         {
-            options = options with { InstallPath = ValidateOptions(options) };
+            options = options with { InstallPath = ValidateOptions(options, requireChannelConfirmation: true) };
             var info = PayloadInfo;
             if (options.RecoveryAction == "none" && info.DriverSigningMode == "test-self-signed" && !options.TrustTestCertificate) throw new InvalidOperationException("尚未同意信任本包的测试证书。");
             var systemDrive = new DriveInfo(Path.GetPathRoot(DefaultInstallPath)!);
@@ -323,7 +355,7 @@ public static class SetupEngine
             // EncodedCommand is UTF-16LE PowerShell source; values are single-quoted with quote escaping.
             static string Ps(string text) => "'" + text.Replace("'", "''") + "'";
             var recovery = options.RecoveryAction != "none";
-            var command = "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false);try { & " + Ps(script) + " -InputCount " + options.InputCount + " -OutputCount " + options.OutputCount + " -InstallPath " + Ps(options.InstallPath) + " -PayloadRoot " + Ps(payload) + (recovery ? " -RecoveryAction " + Ps(options.RecoveryAction) : (info.AppOnly ? " -AppOnly" : "") + (info.DriverSigningMode == "test-self-signed" ? " -TestSigned -TrustTestCertificate" : "") + (!options.CreateShortcuts ? " -NoShortcut" : "") + (options.RegisterElevatedStartup ? " -RegisterElevatedStartup -StartupUserSid " + Ps(options.StartupUserSid ?? throw new InvalidOperationException("缺少启动项所属用户。")) : "")) + "; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message);exit 1 }";
+            var command = "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false);try { & " + Ps(script) + " -InputCount " + options.InputCount + " -OutputCount " + options.OutputCount + " -InstallPath " + Ps(options.InstallPath) + " -PayloadRoot " + Ps(payload) + (recovery ? " -RecoveryAction " + Ps(options.RecoveryAction) : (info.AppOnly ? " -AppOnly" : "") + (info.DriverSigningMode == "test-self-signed" ? " -TestSigned -TrustTestCertificate" : "") + (!options.CreateShortcuts ? " -NoShortcut" : "") + (options.ConfirmedInputCount is { } confirmedInputs && options.ConfirmedOutputCount is { } confirmedOutputs ? " -ConfirmChannelChange -ExpectedInputCount " + confirmedInputs + " -ExpectedOutputCount " + confirmedOutputs : "") + (options.RegisterElevatedStartup ? " -RegisterElevatedStartup -StartupUserSid " + Ps(options.StartupUserSid ?? throw new InvalidOperationException("缺少启动项所属用户。")) : "")) + "; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message);exit 1 }";
             foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(command)) }) start.ArgumentList.Add(arg);
             using var process = Process.Start(start) ?? throw new IOException("无法启动安装事务。");
             var errors = process.StandardError.ReadToEndAsync();

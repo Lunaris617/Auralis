@@ -1,13 +1,13 @@
 namespace Auralis.DeviceSetup;
 
-// This transaction never deletes a device from the previous receipt. The native
-// updater operates by hardware ID, so ownership is checked across all classes
-// (including non-present nodes) before the first journal or device mutation.
+// Reconfiguration preserves retained instance IDs and removes only surplus
+// receipt-owned nodes. A durable journal can recreate removed nodes on rollback.
 internal interface IDeviceUpdateBackend
 {
     bool RebootRequired => false;
     void AssertUpdateOwnership(DeviceReceipt previous, DeviceReceipt target);
     void Register(DeviceEntry entry);
+    void EnsureRegistered(DeviceEntry entry) => Register(entry);
     bool BindDriver(string infPath, IReadOnlyList<DeviceEntry> entries, bool force);
     void Remove(DeviceEntry entry);
 }
@@ -38,8 +38,6 @@ internal static class DeviceUpdateTransaction
         Program.ValidateReceipt(previous);
         if (previous.TransactionState != "complete")
             throw new InvalidDataException("Only a complete installation can be updated. Recover the previous installation first.");
-        if (inputs < previous.InputCount || outputs < previous.OutputCount)
-            throw new InvalidOperationException("An in-place update cannot reduce installed channel counts. Preserve or increase both input and output quotas.");
         return Program.CreatePlan(inputs, outputs);
     }
 
@@ -69,6 +67,10 @@ internal static class DeviceUpdateTransaction
             // FORCE is confined to a verified, receipt-scoped update or rollback.
             // It also permits repairing the currently installed driver version.
             target.RebootRequired = backend.BindDriver(newInf, target.Devices, force: true) || backend.RebootRequired;
+            foreach (var entry in previous.Devices.Where(old => !target.Devices.Any(current =>
+                current.InstanceId.Equals(old.InstanceId, StringComparison.OrdinalIgnoreCase))).Reverse())
+                backend.Remove(entry);
+            target.RebootRequired |= backend.RebootRequired;
             target.DriverInfPath = newInf;
             target.InstalledAtUtc = DateTimeOffset.UtcNow;
             target.TransactionState = "complete";
@@ -125,6 +127,12 @@ internal static class DeviceUpdateTransaction
         {
             try { backend.Remove(entry); }
             catch (Exception error) { failures.Add(new InvalidOperationException("Remove newly added device " + entry.InstanceId, error)); }
+        }
+        foreach (var entry in recovery.PreviousReceipt.Devices.Where(old => !recovery.TargetReceipt.Devices.Any(current =>
+            current.InstanceId.Equals(old.InstanceId, StringComparison.OrdinalIgnoreCase))))
+        {
+            try { backend.EnsureRegistered(entry); }
+            catch (Exception error) { failures.Add(new InvalidOperationException("Restore removed channel " + entry.InstanceId, error)); }
         }
         // A failed bind may have already changed an arbitrary prefix. Restore
         // every previous model separately so one failing node cannot skip others.

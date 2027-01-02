@@ -11,6 +11,9 @@ param(
     [switch]$Plan,
     [switch]$NoShortcut,
     [switch]$RegisterElevatedStartup,
+    [switch]$ConfirmChannelChange,
+    [ValidateRange(0, 10)][int]$ExpectedInputCount,
+    [ValidateRange(0, 10)][int]$ExpectedOutputCount,
     [string]$StartupUserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value,
     [ValidateSet('none', 'restore-application', 'recover-driver', 'cleanup-committed')][string]$RecoveryAction = 'none'
 )
@@ -276,7 +279,8 @@ $installPlan.registerElevatedStartup = [bool]$RegisterElevatedStartup
 $installPlan.startupUserSid = $(if ($RegisterElevatedStartup) { $StartupUserSid } else { $null })
 $installPlan.preservesExistingStartup = $true
 $installPlan.preservesUserProfiles = $true
-$installPlan.updateAllowsQuotaReduction = $false
+$installPlan.updateAllowsQuotaReduction = $true
+$installPlan.channelChangeRequiresConfirmation = $true
 $installPlan.recoveryAction = $RecoveryAction
 $installPlan.recoveryChangesDriverBindings = ($RecoveryAction -ceq 'recover-driver')
 $installPlan.importsTestCertificate = [bool]($TestSigned -and $TrustTestCertificate)
@@ -327,6 +331,7 @@ if (!(Test-Administrator)) {
     if ($TestSigned) { $arguments += @('-TestSigned', '-TrustTestCertificate') }
     if ($RecoveryAction -cne 'none') { $arguments += @('-RecoveryAction', $RecoveryAction) }
     if ($RegisterElevatedStartup) { $arguments += @('-RegisterElevatedStartup', '-StartupUserSid', $StartupUserSid) }
+    if ($ConfirmChannelChange) { $arguments += @('-ConfirmChannelChange', '-ExpectedInputCount', $ExpectedInputCount, '-ExpectedOutputCount', $ExpectedOutputCount) }
     $elevationHost = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $process = Start-Process -FilePath $elevationHost -Verb RunAs -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
     if ($process.ExitCode -ne 0) { throw "Elevated setup failed (exit $($process.ExitCode)). Run setup from an elevated PowerShell window to view the detailed error." }
@@ -348,7 +353,7 @@ if ($RecoveryAction -cne 'none') {
     return
 }
 if ((Test-Path -LiteralPath $manifestPath -PathType Leaf) -or (Test-Path -LiteralPath (Join-Path $dataPath 'update-transaction.json'))) {
-    Invoke-AuralisInPlaceUpdate -InstallPath $resolvedInstallPath -PayloadRoot $resolvedPayload -DataPath $dataPath -PayloadMetadata $payloadMetadata -InputCount $InputCount -OutputCount $OutputCount -AppOnly:$AppOnly -TestSigned:$TestSigned -TrustTestCertificate:$TrustTestCertificate -NoShortcut:$NoShortcut
+    Invoke-AuralisInPlaceUpdate -InstallPath $resolvedInstallPath -PayloadRoot $resolvedPayload -DataPath $dataPath -PayloadMetadata $payloadMetadata -InputCount $InputCount -OutputCount $OutputCount -AppOnly:$AppOnly -TestSigned:$TestSigned -TrustTestCertificate:$TrustTestCertificate -NoShortcut:$NoShortcut -ConfirmChannelChange:$ConfirmChannelChange -ExpectedInputCount $ExpectedInputCount -ExpectedOutputCount $ExpectedOutputCount
     if ($RegisterElevatedStartup) { Complete-AuralisStartupRegistration $resolvedInstallPath $StartupUserSid }
     return
 }

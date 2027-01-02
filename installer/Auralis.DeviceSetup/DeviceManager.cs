@@ -90,6 +90,12 @@ internal sealed partial class DeviceManager : IDisposable
         }
     }
 
+    internal void EnsureRegistered(DeviceEntry entry)
+    {
+        VerifyDriverLifecycleIdentity(entry);
+        if (!TryOpen(entry.InstanceId, out _)) Register(entry);
+    }
+
     internal bool BindDriver(string infPath, IReadOnlyList<DeviceEntry> entries, bool force = false)
     {
         const uint InstallFlagNonInteractive = 0x4;
@@ -106,7 +112,7 @@ internal sealed partial class DeviceManager : IDisposable
         return rebootRequired;
     }
 
-    internal void AssertUpdateOwnership(DeviceReceipt previous, DeviceReceipt target, bool allowExistingAdditions = false)
+    internal void AssertUpdateOwnership(DeviceReceipt previous, DeviceReceipt target, bool allowExistingAdditions = false, bool allowMissingRemoved = false)
     {
         const uint DigcfAllClasses = 0x4; // Deliberately include non-present devices.
         nint all = Native.SetupDiGetClassDevs(0, null, 0, DigcfAllClasses);
@@ -127,11 +133,11 @@ internal sealed partial class DeviceManager : IDisposable
             }
         }
         finally { Native.SetupDiDestroyDeviceInfoList(all); }
-        AssertUpdateInventory(previous, target, inventory, allowExistingAdditions);
+        AssertUpdateInventory(previous, target, inventory, allowExistingAdditions, allowMissingRemoved);
     }
 
     internal static void AssertUpdateInventory(DeviceReceipt previous, DeviceReceipt target,
-        IReadOnlyList<DeviceInventoryEntry> inventory, bool allowExistingAdditions = false)
+        IReadOnlyList<DeviceInventoryEntry> inventory, bool allowExistingAdditions = false, bool allowMissingRemoved = false)
     {
         _ = DeviceUpdateTransaction.CreateTarget(previous, target.InputCount, target.OutputCount);
         Program.ValidateReceipt(target);
@@ -143,7 +149,7 @@ internal sealed partial class DeviceManager : IDisposable
         {
             bool matchesModel = node.HardwareIds.Any(id => HardwareIds.Contains(id, StringComparer.OrdinalIgnoreCase));
             if (!matchesModel && !reservedIds.Contains(node.InstanceId)) continue;
-            if (!targetById.TryGetValue(node.InstanceId, out var expected) || !seen.Add(node.InstanceId) ||
+            if ((!targetById.TryGetValue(node.InstanceId, out var expected) && !oldById.TryGetValue(node.InstanceId, out expected)) || !seen.Add(node.InstanceId) ||
                 node.ClassGuid != MediaClass || node.HardwareIds.Count != 1 ||
                 !node.HardwareIds[0].Equals(expected.HardwareId, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Refusing update: a device outside the exact installation receipt occupies an Auralis hardware or instance ID: " + node.InstanceId);
@@ -151,7 +157,7 @@ internal sealed partial class DeviceManager : IDisposable
                 throw new InvalidOperationException("Refusing update: a newly requested channel already exists outside the previous receipt: " + node.InstanceId);
         }
         foreach (var entry in previous.Devices)
-            if (!seen.Contains(entry.InstanceId))
+            if (!seen.Contains(entry.InstanceId) && !(allowMissingRemoved && !targetById.ContainsKey(entry.InstanceId)))
                 throw new InvalidOperationException("Refusing update: an installation-owned device is missing: " + entry.InstanceId);
     }
 

@@ -21,7 +21,7 @@ Assert-True (@($plan.hardwareIds).Count -eq 6 -and $plan.hardwareIds[0] -ceq 'RO
 Assert-True (!$plan.changesDefaultAudioDevice -and !$plan.changesWindowsSecurity) 'Plan leaves audio defaults and Windows security unchanged'
 Assert-True (!$plan.performsEnvironmentPreflight -and $plan.driverPolicyEnforcedBy -ceq 'Windows' -and $plan.PSObject.Properties.Name -notcontains 'requiresTestSigningBoot') 'Install plan delegates driver policy to Windows without a boot-mode prerequisite or environment preflight'
 Assert-True (!$plan.registersAsioAutomatically) 'Setup does not automatically register ASIO'
-Assert-True ($plan.supportsInPlaceUpdate -and $plan.preservesUserProfiles -and !$plan.updateAllowsQuotaReduction) 'Install plan supports in-place updates while preserving profiles and existing channel limits'
+Assert-True ($plan.supportsInPlaceUpdate -and $plan.preservesUserProfiles -and $plan.updateAllowsQuotaReduction -and $plan.channelChangeRequiresConfirmation) 'Install plan preserves profiles and permits only explicitly confirmed channel reconfiguration'
 Assert-True ($plan.uninstallRegistryKey -ceq 'HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Auralis') 'Install plan declares its one fixed 64-bit Windows uninstall entry'
 # Load only selected function definitions from the AST, never the installer
 # body. Registration checks below do not open writable registry keys.

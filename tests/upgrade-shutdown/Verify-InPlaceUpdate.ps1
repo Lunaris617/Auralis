@@ -75,6 +75,10 @@ function Remove-Item {
 }
 function Invoke-AuralisDeviceInstall([string]$FilePath, [string[]]$Arguments) {
     $operation = $Arguments[0]
+    $requestedInputs=4
+    $requestedOutputs=4
+    if ($Arguments -contains '--input-count') { $requestedInputs=[int]$Arguments[[Array]::IndexOf($Arguments,'--input-count')+1] }
+    if ($Arguments -contains '--output-count') { $requestedOutputs=[int]$Arguments[[Array]::IndexOf($Arguments,'--output-count')+1] }
     $script:driverCalls.Add($operation)
     $receipt = Join-Path $script:data 'driver-receipt.json'
     $journal = $receipt + '.update-recovery.json'
@@ -85,7 +89,7 @@ function Invoke-AuralisDeviceInstall([string]$FilePath, [string[]]$Arguments) {
             Put $journal $script:oldReceipt
             if ($script:fault -ceq 'complete-after-delete') {
                 Json $receipt ([ordered]@{ schemaVersion = 1; hardwareId = 'ROOT\AuralisCable'; installedAtUtc = '2026-12-30T08:33:30Z'; driverInfPath = (Join-Path $script:target 'driver/AuralisCable.inf'); inputCount = 4; outputCount = 4; rebootRequired = $false; transactionState = 'complete'; devices = @([ordered]@{ instanceId = 'ROOT\AURALISCABLE\INPUT01'; role = 'input'; index = 1 }, [ordered]@{ instanceId = 'ROOT\AURALISCABLE\BUS01'; role = 'bus'; index = 1 }) })
-            } else { Json $receipt ([ordered]@{ generation = 'new'; inputCount = 4; outputCount = 4; rebootRequired = $false; deviceInstanceIds = @('ROOT\AURALISCABLE\INPUT01', 'ROOT\AURALISCABLE\BUS01') }) }
+            } else { Json $receipt ([ordered]@{ generation = 'new'; inputCount = $requestedInputs; outputCount = $requestedOutputs; rebootRequired = $false; deviceInstanceIds = @('ROOT\AURALISCABLE\INPUT01', 'ROOT\AURALISCABLE\BUS01') }) }
             $script:driverState = 'new'
             if ($script:case -eq 'custom-hooks-update') {
                 $hookReceipt=Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -137,10 +141,10 @@ function New-Fixture([string]$Name, [bool]$AppOnly = $false) {
     $script:oldProfile = (Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash
     $script:oldRegistry = $script:registration | ConvertTo-Json -Depth 8 -Compress
 }
-function Execute-Update([bool]$AppOnly = $false, [int]$InputCount = 4, [int]$OutputCount = 4) {
+function Execute-Update([bool]$AppOnly = $false, [int]$InputCount = 4, [int]$OutputCount = 4, [bool]$Confirmed=$true, [int]$ExpectedInputs=3, [int]$ExpectedOutputs=3) {
     $script:errorText = ''
     try {
-        $script:progress = @(Invoke-AuralisInPlaceUpdate -InstallPath $script:target -PayloadRoot $script:payload -DataPath $script:data -PayloadMetadata ([pscustomobject]@{ version = '0.3.4'; driverSigningMode = $(if ($AppOnly) { 'none' } else { 'trusted' }); driverCertificateSha256 = '' }) -InputCount $InputCount -OutputCount $OutputCount -AppOnly:$AppOnly -NoShortcut 3>&1)
+        $script:progress = @(Invoke-AuralisInPlaceUpdate -InstallPath $script:target -PayloadRoot $script:payload -DataPath $script:data -PayloadMetadata ([pscustomobject]@{ version = '0.3.4'; driverSigningMode = $(if ($AppOnly) { 'none' } else { 'trusted' }); driverCertificateSha256 = '' }) -InputCount $InputCount -OutputCount $OutputCount -AppOnly:$AppOnly -NoShortcut -ConfirmChannelChange:$Confirmed -ExpectedInputCount $ExpectedInputs -ExpectedOutputCount $ExpectedOutputs 3>&1)
     } catch { $script:errorText = $_.Exception.Message; $script:progress = @() }
 }
 function Verify-Preserved {
@@ -180,9 +184,19 @@ foreach ($faultCase in @('copy', 'stop', 'second-move', 'driver-before', 'driver
 }
 
 New-Fixture 'quota-shrink'
-Execute-Update -InputCount 2
-Record 'quota reduction rejected before shutdown' ($script:errorText.Contains('cannot reduce') -and $script:stops -eq 0) $script:errorText
-Verify-Preserved
+Execute-Update -InputCount 2 -OutputCount 1
+Record 'confirmed reduction completes' (!$script:errorText) $script:errorText
+$reduced=Get-Content -LiteralPath (Join-Path $script:data 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Record 'confirmed counts and profile reconciliation authorization recorded' ($reduced.inputCount -eq 2 -and $reduced.outputCount -eq 1 -and $reduced.allowChannelReduction)
+Record 'reduction preserves original user profile bytes' ((Get-FileHash -LiteralPath $script:profile -Algorithm SHA256).Hash -ceq $script:oldProfile)
+
+foreach ($unconfirmed in @('missing','stale')) {
+    New-Fixture ('confirmation-'+$unconfirmed)
+    if ($unconfirmed -eq 'missing') { Execute-Update -InputCount 2 -OutputCount 1 -Confirmed $false }
+    else { Execute-Update -InputCount 2 -OutputCount 1 -ExpectedInputs 4 }
+    Record 'missing or stale count confirmation is rejected before shutdown' ($script:errorText.Contains('requires confirmation') -and $script:stops -eq 0) $script:errorText
+    Verify-Preserved
+}
 
 New-Fixture 'marker-owner-mismatch'
 $badMarker = Get-Content -LiteralPath (Join-Path $script:target '.auralis-installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json

@@ -57,6 +57,31 @@ internal static class ProfileStore
 
         try
         {
+            // Only an installer-confirmed topology change authorizes reducing a
+            // larger saved profile. Import remains strict for ordinary scenes.
+            var installation = File.Exists(installationPath) ? ReadJson<InstallationSettings>(installationPath) : null;
+            if (installation?.AllowChannelReduction == true)
+            {
+                var original = ReadJson<MixerConfiguration>(profilePath);
+                original.Validate();
+                if (original.Inputs.Count > counts.Inputs || original.Outputs.Count > counts.Outputs)
+                {
+                    var adjusted = InstalledChannelTopology.Reconfigure(original, counts.Inputs, counts.Outputs);
+                    var bytes = File.ReadAllBytes(profilePath);
+                    var stamp = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                    var backup = profilePath + ".channels-before-" + stamp[..16] + ".json";
+                    if (!File.Exists(backup))
+                    {
+                        using var file = new FileStream(backup, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        file.Write(bytes);
+                        file.Flush(true);
+                    }
+                    else if (!File.ReadAllBytes(backup).AsSpan().SequenceEqual(bytes))
+                        throw new IOException("原配置备份与现有文件不一致，请保留后检查。");
+                    warning = $"已按安装选择调整为 {counts.Inputs} 路输入、{counts.Outputs} 路输出，保留通道的设置已保留。完整原配置备份：{backup}";
+                    return adjusted;
+                }
+            }
             var configuration = ImportCore(profilePath, counts.Inputs, counts.Outputs, out bool expanded);
             if (expanded) warning = $"已按安装设置补齐为 {counts.Inputs} 路输入、{counts.Outputs} 路输出，原有通道设置已保留。新增通道的发送默认关闭，请按需选择目标总线。";
             return configuration;
@@ -152,5 +177,6 @@ internal static class ProfileStore
         public InstallationSettings() { }
         public int InputCount { get; set; } = 3;
         public int OutputCount { get; set; } = 3;
+        public bool AllowChannelReduction { get; set; }
     }
 }

@@ -67,7 +67,7 @@ internal static class Program
                     Remove(RequiredPath(options, "--receipt"));
                     return 0;
                 case "update":
-                    RequireOnly(options, "--inf", "--previous-inf", "--receipt", "--input-count", "--output-count", "--test-signed", "--test-manifest", "--previous-test-manifest");
+                    RequireOnly(options, "--inf", "--previous-inf", "--receipt", "--input-count", "--output-count", "--test-signed", "--test-manifest", "--previous-test-manifest", "--confirm-count-change");
                     RejectImplicitTestMode(options);
                     RequireAdministrator();
                     Update(options);
@@ -184,6 +184,8 @@ internal static class Program
         var target = DeviceUpdateTransaction.CreateTarget(previous,
             options.ContainsKey("--input-count") ? Count(options, "--input-count") : previous.InputCount,
             options.ContainsKey("--output-count") ? Count(options, "--output-count") : previous.OutputCount);
+        if ((target.InputCount != previous.InputCount || target.OutputCount != previous.OutputCount) && !options.ContainsKey("--confirm-count-change"))
+            throw new InvalidOperationException("Changing installed channel counts requires explicit --confirm-count-change confirmation.");
         string inf = RequiredPath(options, "--inf");
         string previousInf = RequiredPath(options, "--previous-inf");
         ValidateUpdatePackages(options, inf, previousInf);
@@ -346,7 +348,7 @@ internal static class Program
         {
             string key = args[i];
             string value;
-            if (key == "--test-signed") value = "true";
+            if (key is "--test-signed" or "--confirm-count-change") value = "true";
             else
             {
                 if (++i >= args.Length || args[i].StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException("Each option requires a value: " + key);
@@ -407,7 +409,7 @@ internal static class Program
 
     private static void WriteJson<T>(T value) => Console.WriteLine(JsonSerializer.Serialize(value, JsonOptions));
 
-    private const string Usage = "Usage: Auralis.DeviceSetup plan [--input-count 3] [--output-count 3] | check-environment | check-test-environment | driver-status --receipt <absolute path> | restart-driver --receipt <absolute path> | validate-package --inf <absolute path> [--test-signed --test-manifest <absolute path>] | validate-test-package --inf <absolute path> | install --inf <absolute path> --receipt <absolute path> [--input-count 3] [--output-count 3] [--test-signed --test-manifest <absolute path>] | update --inf <absolute path> --previous-inf <absolute path> --receipt <absolute path> [--input-count N] [--output-count N] [--test-signed --test-manifest <path> --previous-test-manifest <path>] | recover-update --receipt <absolute path> [--test-signed --test-manifest <path> --previous-test-manifest <path>] | complete-update --receipt <absolute path> | remove --receipt <absolute path>";
+    private const string Usage = "Usage: Auralis.DeviceSetup plan [--input-count 3] [--output-count 3] | check-environment | check-test-environment | driver-status --receipt <absolute path> | restart-driver --receipt <absolute path> | validate-package --inf <absolute path> [--test-signed --test-manifest <absolute path>] | validate-test-package --inf <absolute path> | install --inf <absolute path> --receipt <absolute path> [--input-count 3] [--output-count 3] [--test-signed --test-manifest <absolute path>] | update --inf <absolute path> --previous-inf <absolute path> --receipt <absolute path> [--input-count N] [--output-count N] [--confirm-count-change] [--test-signed --test-manifest <path> --previous-test-manifest <path>] | recover-update --receipt <absolute path> [--test-signed --test-manifest <path> --previous-test-manifest <path>] | complete-update --receipt <absolute path> | remove --receipt <absolute path>";
 
     private sealed class FileDeviceUpdateJournal(string receiptPath, bool createNew = false) : IDeviceUpdateJournal
     {
@@ -425,8 +427,9 @@ internal static class Program
     {
         public bool RebootRequired => manager.RebootRequiredSinceStart;
         public void AssertUpdateOwnership(DeviceReceipt oldReceipt, DeviceReceipt newReceipt) =>
-            manager.AssertUpdateOwnership(oldReceipt, newReceipt, allowExistingAdditions: recovering);
+            manager.AssertUpdateOwnership(oldReceipt, newReceipt, allowExistingAdditions: recovering, allowMissingRemoved: recovering);
         public void Register(DeviceEntry entry) => manager.Register(entry);
+        public void EnsureRegistered(DeviceEntry entry) => manager.EnsureRegistered(entry);
         public bool BindDriver(string infPath, IReadOnlyList<DeviceEntry> entries, bool force)
         {
             // Recheck the global hardware-ID scope immediately before each bind.
@@ -434,7 +437,7 @@ internal static class Program
             bool reboot = false;
             foreach (var entry in entries)
             {
-                manager.AssertUpdateOwnership(previous, target, allowExistingAdditions: true);
+                manager.AssertUpdateOwnership(previous, target, allowExistingAdditions: true, allowMissingRemoved: true);
                 reboot |= manager.BindDriver(infPath, [entry], force);
             }
             return reboot;

@@ -63,6 +63,8 @@ function Get-AuralisOwnedInstallation([string]$InstallPath, [string]$DataPath) {
         $receiptPath = Join-Path $DataPath 'driver-receipt.json'
         if (![string]::Equals([IO.Path]::GetFullPath([string]$manifest.driverReceiptPath), $receiptPath, [StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath $receiptPath -PathType Leaf)) { throw 'The existing driver receipt is missing or belongs to another location.' }
         Assert-NoReparsePath $receiptPath
+        $driverCounts = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($driverCounts.inputCount -ne $manifest.inputCount -or $driverCounts.outputCount -ne $manifest.outputCount) { throw 'Current driver counts disagree with installation records. No update was started.' }
     } elseif ($null -ne $manifest.driverReceiptPath -or (Test-Path -LiteralPath (Join-Path $DataPath 'driver-receipt.json'))) {
         throw 'An app-only installation has an unexpected driver receipt. It was preserved; resolve the existing driver ownership before updating.'
     }
@@ -384,7 +386,7 @@ function Invoke-AuralisPendingUpdateRecovery {
 }
 function Invoke-AuralisInPlaceUpdate {
     [CmdletBinding()]
-    param([string]$InstallPath, [string]$PayloadRoot, [string]$DataPath, $PayloadMetadata, [int]$InputCount, [int]$OutputCount, [switch]$AppOnly, [switch]$TestSigned, [switch]$TrustTestCertificate, [switch]$NoShortcut)
+    param([string]$InstallPath, [string]$PayloadRoot, [string]$DataPath, $PayloadMetadata, [int]$InputCount, [int]$OutputCount, [switch]$AppOnly, [switch]$TestSigned, [switch]$TrustTestCertificate, [switch]$NoShortcut, [switch]$ConfirmChannelChange, [int]$ExpectedInputCount, [int]$ExpectedOutputCount)
     $transactionPath = Join-Path $DataPath 'update-transaction.json'
     $receiptPath = Join-Path $DataPath 'driver-receipt.json'
     $driverJournal = $receiptPath + '.update-recovery.json'
@@ -399,7 +401,8 @@ function Invoke-AuralisInPlaceUpdate {
         }
     }
     $old = Get-AuralisOwnedInstallation $InstallPath $DataPath
-    if ($InputCount -lt $old.Manifest.inputCount -or $OutputCount -lt $old.Manifest.outputCount) { throw 'An update may preserve or increase channel limits, but cannot reduce them because saved scenes and routing must remain valid.' }
+    $channelChange = $InputCount -ne $old.Manifest.inputCount -or $OutputCount -ne $old.Manifest.outputCount
+    if ($channelChange -and (!$ConfirmChannelChange -or $ExpectedInputCount -ne $old.Manifest.inputCount -or $ExpectedOutputCount -ne $old.Manifest.outputCount)) { throw 'Changing driver channel counts requires confirmation of the exact previous input and output counts. No update was started.' }
     if (!$old.Manifest.appOnly -and $AppOnly) { throw 'Use a full driver package to update this existing full installation.' }
     $includesAsio = Test-Path -LiteralPath (Join-Path $PayloadRoot 'asio') -PathType Container
     if ($old.Manifest.includesAsio -and !$includesAsio) { throw 'This installation includes ASIO. Use an update package that also includes ASIO so existing DAW registrations remain valid.' }
@@ -449,7 +452,10 @@ function Invoke-AuralisInPlaceUpdate {
                 $dataTouched = $true; Write-AuralisUpdateJson $trustPath $mergedTrust
             }
             $arguments = @('--inf', (Join-Path $InstallPath 'driver/AuralisCable.inf'), '--input-count', $InputCount, '--output-count', $OutputCount, '--receipt', $receiptPath)
-            if (!$old.Manifest.appOnly) { $arguments = @('update') + $arguments + @('--previous-inf', (Join-Path $backup 'driver/AuralisCable.inf')) } else { $arguments = @('install') + $arguments }
+            if (!$old.Manifest.appOnly) {
+                $arguments = @('update') + $arguments + @('--previous-inf', (Join-Path $backup 'driver/AuralisCable.inf'))
+                if ($channelChange) { $arguments += '--confirm-count-change' }
+            } else { $arguments = @('install') + $arguments }
             if ($TestSigned) {
                 $arguments += @('--test-signed', '--test-manifest', (Join-Path $InstallPath 'driver/test-signing.json'))
                 if (!$old.Manifest.appOnly) { $arguments += @('--previous-test-manifest', (Join-Path $backup 'driver/test-signing.json')) }
@@ -468,6 +474,10 @@ function Invoke-AuralisInPlaceUpdate {
         $manifest = $old.Manifest | ConvertTo-Json -Depth 16 | ConvertFrom-Json
         $previousVersion = if ($old.Manifest.PSObject.Properties.Name -contains 'version') { [string]$old.Manifest.version } else { [string]$old.Registration.Values['DisplayVersion'] }
         foreach ($entry in @{ version = [string]$PayloadMetadata.version; upgradedFromVersion = $previousVersion; lastUpdatedAtUtc = [DateTime]::UtcNow.ToString('o'); inputCount = $InputCount; outputCount = $OutputCount; appOnly = [bool]$AppOnly; includesAsio = $includesAsio; driverReceiptPath = $(if ($AppOnly) { $null } else { $receiptPath }); driverSigningMode = [string]$PayloadMetadata.driverSigningMode; testCertificateTrust = $mergedTrust; rebootRequired = $rebootRequired; shortcuts = @($shortcuts); selfContained = (Test-Path -LiteralPath (Join-Path $InstallPath 'app/coreclr.dll')) }.GetEnumerator()) { $manifest | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value -Force }
+        if ($channelChange) {
+            $manifest | Add-Member -NotePropertyName channelConfigurationChangedAtUtc -NotePropertyValue ([DateTime]::UtcNow.ToString("o")) -Force
+            $manifest | Add-Member -NotePropertyName allowChannelReduction -NotePropertyValue $true -Force
+        }
         $size = (Get-ChildItem -LiteralPath $InstallPath -Recurse -File | Measure-Object Length -Sum).Sum
         $values = Get-UninstallRegistrationValues $manifest.installationId $InstallPath $PayloadMetadata.version ([int][Math]::Min([int]::MaxValue, [Math]::Ceiling($size / 1024.0)))
         $newRegistration = [pscustomobject]@{ Values = $values; Kinds = [ordered]@{} }

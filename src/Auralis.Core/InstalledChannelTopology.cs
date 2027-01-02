@@ -3,6 +3,35 @@ namespace Auralis.Core;
 /// <summary>Completes saved scenes to the installed strip inventory without changing existing routing.</summary>
 public static class InstalledChannelTopology
 {
+    public static MixerConfiguration Reconfigure(MixerConfiguration configuration, int inputCount, int outputCount)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        if (inputCount is < 1 or > 10 || outputCount is < 1 or > 10) throw new ArgumentOutOfRangeException(nameof(inputCount));
+        configuration.Validate();
+        if (configuration.Inputs.Count <= inputCount && configuration.Outputs.Count <= outputCount)
+            return Expand(configuration, inputCount, outputCount);
+        var result = configuration.Clone();
+        result.Inputs = result.Inputs.Take(inputCount).ToList();
+        result.Outputs = result.Outputs.Take(outputCount).ToList();
+        var inputs = result.Inputs.Select(input => input.Id).ToHashSet(StringComparer.Ordinal);
+        var outputs = result.Outputs.Select(output => output.Id).ToHashSet(StringComparer.Ordinal);
+        result.Routes.RemoveAll(route => !inputs.Contains(route.InputId) || !outputs.Contains(route.OutputId));
+        result.Network.Receivers.RemoveAll(stream => !inputs.Contains(stream.TargetInputId));
+        result.Network.Senders.RemoveAll(stream => !outputs.Contains(stream.SourceBusId));
+        // The caller retains an exact original backup. Remove only references
+        // whose target disappeared; keep every remaining channel's full settings.
+        bool Missing(Action validate) { try { validate(); return false; } catch (InvalidDataException) { return true; } }
+        result.Control.Macros.RemoveAll(macro => Missing(() => macro.Validate(result)));
+        var macros = result.Control.Macros.Select(macro => macro.Id).ToHashSet(StringComparer.Ordinal);
+        result.Control.MidiBindings.RemoveAll(binding => !macros.Contains(binding.MacroId));
+        result.Control.Hotkeys.RemoveAll(binding => !macros.Contains(binding.MacroId));
+        result.Control.Feedback.Bindings.RemoveAll(binding => Missing(() => binding.Validate(result)));
+        result.Control.PushToTalkBindings.RemoveAll(binding => !inputs.Contains(binding.InputId));
+        result.Network.Remote.AllowedMacroIds.RemoveAll(id => !macros.Contains(id));
+        result.Validate();
+        return Expand(result, inputCount, outputCount);
+    }
+
     public static MixerConfiguration Expand(MixerConfiguration configuration, int inputCount, int outputCount)
     {
         ArgumentNullException.ThrowIfNull(configuration);
