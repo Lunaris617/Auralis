@@ -24,7 +24,8 @@ jobs:
         run: ./tests/Verify-InstallerStartup.ps1
       - name: Verify in-place update preservation
         shell: powershell
-        run: ./tests/upgrade-shutdown/Verify-InPlaceUpdate.ps1
+        # Mock hooks intentionally return 1. Use the test script's own process exit code.
+        run: powershell.exe -NoProfile -NonInteractive -File ./tests/upgrade-shutdown/Verify-InPlaceUpdate.ps1
       - name: Verify pending update recovery
         shell: powershell
         run: ./tests/upgrade-shutdown/Verify-PendingUpdateRecovery.ps1
